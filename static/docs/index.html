@@ -4,20 +4,30 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MistAI Desktop — Documentation</title>
-    <link rel="stylesheet" href="/docs/docs.css">
+    <title>M.I.S.T. (MistAI Desktop) — Documentation</title>
     <meta name="description"
-        content="MistAI Desktop Assistant — voice control, screen vision, and verified desktop automation for Windows, with macOS/Linux support in progress." />
-    <meta name="keywords" content="MistAI, desktop assistant, AI-powered assistant, voice control, Nova, Sage, Flux" />
-    <meta name="author" content="Kristian Cook" />
-    <meta property="og:image" content="static/docs/images/mistai_imresizer.jpg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:title" content="MistAI Desktop — Documentation" />
-    <meta property="og:type" content="website" />
-    <link rel="canonical" href="https://mistai.org/docs/" />
-    <link rel="icon" href="mistaifaviocn\favicon.ico" type="image/x-icon" />
-    <link rel="icon" href="favicon-32x32.png" type="image/png" sizes="32x32" />
+        content="MistAI Desktop is a voice and text agent for Windows 10/11 that opens apps, types, clicks, browses and manages files for you. Beta documentation, privacy details and API reference.">
+    <meta name="author" content="Kristian Cook">
+    <link rel="canonical" href="https://mistai.org/docs">
+
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="MistAI">
+    <meta property="og:title" content="M.I.S.T. (MistAI Desktop) — Documentation">
+    <meta property="og:description"
+        content="A voice and text desktop agent for Windows, now in beta. Setup, privacy, API reference and troubleshooting.">
+    <meta property="og:url" content="https://mistai.org/docs">
+    <meta property="og:image" content="https://mistai.org/images/mistai_imresizer.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+
+    <link rel="icon" href="/mistaifaviocn/favicon.ico" sizes="any">
+    <link rel="icon" href="/mistaifaviocn/favicon-32x32.png" type="image/png" sizes="32x32">
+    <link rel="apple-touch-icon" href="/mistaifaviocn/apple-touch-icon.png">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/aos@2.3.4/dist/aos.css">
+    <link rel="stylesheet" href="/docs/docs.css">
+
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-GLT3T5YYE9"></script>
     <script>
         window.dataLayer = window.dataLayer || [];
@@ -25,536 +35,494 @@
         gtag('js', new Date());
         gtag('config', 'G-GLT3T5YYE9');
     </script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/aos@2.3.4/dist/aos.css" />
-    <link rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 </head>
 
 <body>
     <nav class="navbar" role="navigation" aria-label="main navigation">
         <div class="navbar-brand">
-            <a class="navbar-item logo-link" href="https://mistai.org/docs">
-                <span class="logo-text">MistAI Desktop</span>
-            </a>
-            <a role="button" class="navbar-burger" aria-label="menu" aria-expanded="false" data-target="navbarBasic">
+            <a class="navbar-item logo-link" href="/docs"><span class="logo-text">MistAI Desktop</span></a>
+            <button type="button" class="navbar-burger" aria-label="Toggle menu" aria-expanded="false"
+                aria-controls="navbarBasic">
                 <span aria-hidden="true"></span>
                 <span aria-hidden="true"></span>
                 <span aria-hidden="true"></span>
-            </a>
+            </button>
         </div>
         <div id="navbarBasic" class="navbar-menu">
             <div class="navbar-end">
                 <a class="navbar-item" href="https://mistai.org">Home</a>
-                <a class="navbar-item" href="#features">Features</a>
-                <a class="navbar-item" href="#installation">Download</a>
-                <a class="navbar-item" href="/auth">Get API Key</a>
-                <a class="navbar-item" href="#api">API Information</a>
+                <a class="navbar-item" href="#quickstart">Quick start</a>
+                <a class="navbar-item" href="#privacy">Privacy</a>
+                <a class="navbar-item" href="#api">API</a>
                 <a class="navbar-item" href="#faq">FAQ</a>
-                <a class="navbar-item" href="https://github.com/Misto0o/MistAI-Desktop" target="_blank">GitHub</a>
+                <a class="navbar-item" href="/auth">Get API key</a>
+                <a class="navbar-item" href="https://github.com/Misto0o/MistAI-Desktop" target="_blank"
+                    rel="noopener">GitHub</a>
             </div>
         </div>
     </nav>
 
-    <section class="hero-section">
+    <header class="hero-section">
         <div class="hero-inner">
-            <div class="hero-tag">V2</div>
-            <h1>MistAI Desktop Assistant</h1>
-            <p class="hero-sub">Voice control, screen vision, and verified desktop automation — every action is
-                checked against reality, not assumed to have worked.</p>
-            <div class="hero-badges">
-                <span class="badge">Voice Control</span>
-                <span class="badge">Screen Vision</span>
-                <span class="badge">Real Browser Automation</span>
-                <span class="badge">Verified Execution</span>
-                <span class="badge">Live Captions</span>
-            </div>
+            <div class="hero-tag">Beta</div>
+            <h1>M.I.S.T.</h1>
+            <p class="hero-expansion">My Intelligent System Tool</p>
+            <p class="hero-sub">A voice and text agent for Windows that opens apps, types, clicks, browses and works
+                with files for you, one checked step at a time.</p>
             <div class="hero-cta">
-                <a href="https://github.com/Misto0o/MistAI-Desktop/releases" class="btn-hero" target="_blank">Download
-                    for Windows</a>
-                <a href="#overview" class="btn-outline">View Docs</a>
-                <a href="/auth" class="btn btn-primary">Get Free API Key</a>
-                <a href="#api" class="btn-outline">API Docs</a>
+                <a href="https://github.com/Misto0o/MistAI-Desktop/releases" class="btn-hero" target="_blank"
+                    rel="noopener">Download</a>
+                <a href="/auth" class="btn-outline">Get API Key</a>
             </div>
+            <p class="hero-note">The V2 installer is coming soon and is in beta. The button opens the GitHub releases
+                page; a V2 build may not be listed there yet.</p>
         </div>
-    </section>
+    </header>
 
-    <div class="documentation-container">
+    <main class="documentation-container">
         <div class="container-wide">
 
-            <section id="overview" class="section-grid" data-aos="fade-up">
-                <div class="grid-2">
-                    <div class="content-card">
-                        <h2 class="card-title">What is MistAI Desktop?</h2>
-                        <p>MistAI Desktop brings your AI assistant out of the browser and onto your system — listening
-                            for your voice, watching your screen, and taking action in real time.</p>
-                        <p>V2 is a rebuild of the core execution model: every action now goes through a single path
-                            that settles, verifies against ground truth (was the file actually written? does the
-                            window actually have focus?), and only then reports success back to the model — instead
-                            of trusting that a click or a launch worked.</p>
-                        <p>Built by Kristian, MistAI is intentionally <em>not</em> a fixed menu of hardcoded
-                            functions. The agent reasons about each task and decides its own steps; the actions below
-                            are the tools it has available, not a script it follows.</p>
-                    </div>
-                    <div class="content-card">
-                        <h2 class="card-title">The Three Personalities</h2>
-                        <div class="personality-list">
-                            <div class="personality-item">
-                                <div class="personality-icon gemini-icon">N</div>
-                                <div>
-                                    <h4>Nova <span class="status-pill status-ok">Available</span></h4>
-                                    <p>Fast, lightweight, creative. Powered by Gemini 2.5 Flash.</p>
-                                </div>
-                            </div>
-                            <div class="personality-item">
-                                <div class="personality-icon cohere-icon">S</div>
-                                <div>
-                                    <h4>Sage <span class="status-pill status-ok">Available</span></h4>
-                                    <p>Strong reasoning and memory. Runs on Cohere's Command models, and is currently
-                                        the desktop assistant's default brain.</p>
-                                </div>
-                            </div>
-                            <div class="personality-item">
-                                <div class="personality-icon mistral-icon">F</div>
-                                <div>
-                                    <h4>Flux <span class="status-pill status-warn">Temporarily degraded</span></h4>
-                                    <p>Balanced speed and performance, powered by Mistral. Mistral's free tier is
-                                        currently disabled upstream, so Flux requests are automatically served by
-                                        Sage until that's restored.</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            <div class="notice-box warning-notice beta-banner" role="note">
+                <strong>Beta software.</strong> MistAI is a personal project in active development. It takes control of
+                your keyboard and mouse while it works and can make mistakes, so do not rely on it for anything
+                important yet.
+                <a href="https://github.com/Misto0o/MistAI-Desktop/issues" target="_blank" rel="noopener">Report a
+                    problem</a>.
+            </div>
 
-            <section id="features" class="section-grid" data-aos="fade-up">
-                <h2 class="section-title-center">Core Features</h2>
-                <div class="grid-4">
-                    <div class="feature-card-compact">
-                        <div class="feature-label">Wake Detection</div>
-                        <p>Say "Mist" or "Hey Mist" to activate hands-free, with word-boundary matching so it doesn't
-                            trigger on unrelated words that merely contain similar sounds.</p>
-                    </div>
-                    <div class="feature-card-compact">
-                        <div class="feature-label">Screen Vision</div>
-                        <p>Reads and clicks on native-app UI elements using OCR, computer vision, and the Windows
-                            accessibility tree — with an on-screen indicator showing exactly where and how a click was
-                            resolved.</p>
-                    </div>
-                    <div class="feature-card-compact">
-                        <div class="feature-label">Real Browser Automation</div>
-                        <p>A dedicated, persistent browser instance reads and interacts with the actual page
-                            structure (DOM) instead of guessing from a screenshot.</p>
-                    </div>
-                    <div class="feature-card-compact">
-                        <div class="feature-label">Verified Execution</div>
-                        <p>Every action is checked against ground truth after it runs — a claimed success that
-                            didn't actually happen is caught and reported, not trusted blindly.</p>
-                    </div>
-                    <div class="feature-card-compact">
-                        <div class="feature-label">Live Captions</div>
-                        <p>Real-time overlays of what MistAI is saying and doing at the bottom of your screen.</p>
-                    </div>
-                    <div class="feature-card-compact">
-                        <div class="feature-label">App &amp; Window Control</div>
-                        <p>Opens, focuses, and manages applications and windows, distinguishing between "already
-                            open and visible" and "running but hidden" rather than treating both as success.</p>
-                    </div>
-                    <div class="feature-card-compact">
-                        <div class="feature-label">Multi-Phase Tasks</div>
-                        <p>Larger goals are broken into a dependency graph of phases that can be paused and resumed
-                            by name — a failed phase only blocks the work that actually depends on it.</p>
-                    </div>
-                    <div class="feature-card-compact">
-                        <div class="feature-label">Persistent Memory</div>
-                        <p>Remembers conversations, facts, and reminders, and tracks which strategies have worked or
-                            failed before so it doesn't repeat known dead ends.</p>
-                    </div>
-                </div>
-            </section>
-
-            <section id="installation" class="section-grid" data-aos="fade-up">
-                <h2 class="section-title-center">Installation</h2>
-                <div class="grid-2">
-                    <div class="content-card">
-                        <h3>Download MistAI Desktop</h3>
-                        <p>Available as a standalone executable for Windows. No Python installation
-                            required — just download and run.</p>
-                        <div class="download-box-compact">
-                            <a href="https://github.com/Misto0o/MistAI-Desktop/releases" class="btn-download"
-                                target="_blank">
-                                <i class="fab fa-github"></i> Download Latest Release
-                            </a>
-                            <p class="download-note">Windows 10/11 (64-bit) · Built with PyInstaller</p>
-                        </div>
-                        <div class="notice-box warning-notice">
-                            <strong>Platform support:</strong> V2's automation layer relies on Windows-specific APIs
-                            (window management, the accessibility tree, the registry) for desktop control.
-                            macOS/Linux support is a planned future project, not a current guarantee — see the
-                            Roadmap below.
-                        </div>
-                    </div>
-                    <div class="content-card">
-                        <h3>Requirements</h3>
-                        <ul class="requirement-list">
-                            <li><i class="fab fa-windows"></i> <strong>Windows 10/11 (64-bit)</strong></li>
-                            <li><i class="fas fa-microphone"></i> <strong>Microphone</strong> — for voice control</li>
-                            <li><i class="fas fa-wifi"></i> <strong>Internet connection</strong> — required for AI
-                                processing</li>
-                            <li><i class="fas fa-eye"></i> <strong>Vision OCR</strong> — bundled Tesseract engine,
-                                works out of the box on Windows</li>
-                        </ul>
-                        <div class="notice-box info-notice">
-                            <strong>About screen vision:</strong> OCR is used as a fallback for native apps when the
-                            accessibility tree doesn't expose an element. Browser pages are read directly from the
-                            DOM and don't need OCR at all.
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <section class="section-grid" data-aos="fade-up">
-                <div class="content-card">
-                    <h2 class="card-title">Caption System</h2>
-                    <div class="grid-2">
-                        <div>
-                            <p>The caption system provides real-time visual feedback for everything MistAI says and
-                                does. Captions appear at the bottom of your screen in non-intrusive overlays.</p>
-                            <ul class="caption-features">
-                                <li><strong>Assistant messages</strong> — green background for MistAI responses</li>
-                                <li><strong>System notifications</strong> — yellow background for status updates</li>
-                                <li><strong>Suggestions</strong> — purple background for smart tips</li>
-                                <li><strong>Privacy first</strong> — user messages are never shown in captions</li>
-                            </ul>
-                        </div>
-                        <div class="caption-preview-box">
-                            <div class="caption-example assistant-caption">
-                                <strong>Assistant:</strong> Opening Firefox now
-                            </div>
-                            <div class="caption-example system-caption">
-                                <strong>System:</strong> Wake word detection enabled
-                            </div>
-                            <div class="caption-example suggestion-caption">
-                                <strong>Suggestion:</strong> Would you like me to maximize this window?
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <section id="usage" class="section-grid" data-aos="fade-up">
-                <div class="grid-2">
-                    <div class="content-card">
-                        <h2 class="card-title">How to Use</h2>
-                        <h4>Wake words</h4>
-                        <div class="wake-words-compact">
-                            <span class="wake-badge">Mist</span>
-                            <span class="wake-badge">Hey Mist</span>
-                            <span class="wake-badge">MistAI</span>
-                            <span class="wake-badge">Mist AI</span>
-                        </div>
-                        <h4 class="mt-4">Example commands</h4>
-                        <div class="example-list">
-                            <div class="example-item">"Hey Mist, open Discord"</div>
-                            <div class="example-item">"Mist, what's my battery level?"</div>
-                            <div class="example-item">"Search YouTube for AI tutorials"</div>
-                            <div class="example-item">"Go to that site and tell me what it says"</div>
-                        </div>
-                        <h4 class="mt-4">Ending or interrupting</h4>
-                        <div class="example-list">
-                            <div class="example-item">"Stop" — halts whatever MistAI is currently doing</div>
-                            <div class="example-item">"That's all" / "Nevermind" — ends the conversation, back to
-                                wake-word listening</div>
-                        </div>
-                    </div>
-                    <div class="content-card" id="actions">
-                        <h2 class="card-title">What MistAI Can Do</h2>
-                        <p style="margin-top:-0.5rem">A sample of the tools available to the agent — it chooses
-                            which to use and in what order for a given task, rather than following a fixed script.
-                        </p>
-                        <div class="action-list-compact">
-                            <div class="action-item-compact"><strong>open_app / switch_app</strong> — Open or focus
-                                an application</div>
-                            <div class="action-item-compact"><strong>browser_navigate / click / fill</strong> — Real
-                                DOM-based browser control</div>
-                            <div class="action-item-compact"><strong>uia_click</strong> — Click via the
-                                accessibility tree</div>
-                            <div class="action-item-compact"><strong>click_on_text</strong> — OCR/vision fallback
-                                click</div>
-                            <div class="action-item-compact"><strong>run_command</strong> — Direct PowerShell for
-                                system/file tasks</div>
-                            <div class="action-item-compact"><strong>write_file</strong> — Create or edit files
-                                directly</div>
-                            <div class="action-item-compact"><strong>read_screen_text</strong> — Answer a specific
-                                question about what's visible</div>
-                            <div class="action-item-compact"><strong>remember / recall</strong> — Long-term memory
-                                of facts</div>
-                            <div class="action-item-compact"><strong>window management</strong> — List, activate,
-                                close, resize windows</div>
-                            <div class="action-item-compact"><strong>volume / brightness</strong> — System-level
-                                controls</div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <section id="api" class="section-grid" data-aos="fade-up">
-
-                <!-- Header -->
-                <div class="section-header" style="text-align:center; max-width:800px; margin:0 auto;">
-                    <h2 class="section-title-center">MistAI API</h2>
-                    <p>
-                        Integrate MistAI into your applications using a simple REST API.
-                        Send messages, select a model, and receive intelligent responses.
-                    </p>
-                </div>
-
-                <!-- Grid Layout -->
-                <div class="grid-2">
-
-                    <!-- LEFT COLUMN -->
-                    <div class="content-card">
-                        <h3>🔐 Authentication</h3>
-                        <p>
-                            All API requests require an API key. Include it in the Authorization header using the Bearer
-                            scheme.
-                        </p>
-
-                        <div class="code-label">Base URL</div>
-                        <div class="code-example">https://api.mistai.org/api/v1</div>
-
-                        <div class="code-label">Headers</div>
-                        <div class="code-example">
-                            Authorization: Bearer YOUR_API_KEY
-                            Content-Type: application/json
-                        </div>
-
-                        <div class="notice-box info-notice">
-                            You can generate and manage your API key from the dashboard.
-                        </div>
-                    </div>
-
-                    <div class="content-card">
-                        <h3>⚡ Rate Limits</h3>
-                        <p>Free tier includes:</p>
-                        <ul>
-                            <li><strong>30 requests per minute</strong></li>
-                            <li><strong>No fixed monthly cap</strong> (fair use applies)</li>
-                        </ul>
-
-                        <div class="notice-box warning-notice">
-                            <strong>model: "mistral"</strong> is temporarily routed through Cohere while Mistral's
-                            free tier is disabled upstream. Nothing changes on your end — same request shape, same
-                            response shape.
-                        </div>
-                    </div>
-
-                </div>
-
-                <!-- Endpoint Section -->
-                <div class="content-card">
-                    <h3>💬 POST /api/v1/chat</h3>
-                    <p>
-                        Send a message to MistAI and receive a response from the selected model.
-                        This is the primary endpoint for interacting with the API.
-                    </p>
-
-                    <div class="grid-2">
-
-                        <div>
-                            <div class="code-label">Request Body</div>
-                            <div class="code-example">
-                                {
-                                "message": "Explain quantum computing simply",
-                                "model": "cohere"
-                                }
-                            </div>
-                        </div>
-
-                        <div>
-                            <div class="code-label">Response</div>
-                            <div class="code-example">
-                                {
-                                "success": true,
-                                "response": "Here's a simple explanation of quantum computing...",
-                                "model": "cohere",
-                                "timestamp": "2026-09-09T13:48:31.123456"
-                                }
-                            </div>
-                        </div>
-
-                    </div>
-                </div>
-
-                <div class="content-card">
-                    <h3>🖥️ Using the API with MistAI Desktop</h3>
-
-                    <p>
-                        MistAI Desktop is powered by the same backend, meaning your API key can be used seamlessly
-                        across both the web and desktop environments.
-                    </p>
-
-                    <ul>
-                        <li>Use your API key to connect the desktop assistant to your account</li>
-                        <li>All voice commands and automation requests are processed through the API</li>
-                        <li>Switch between <strong>Nova, Sage, and Flux</strong> directly from the desktop app</li>
+            <section id="what" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">What it does</h2>
+                <div class="content-card prose">
+                    <p>M.I.S.T. (My Intelligent System Tool) is the idea behind the app. The app itself is called
+                        <strong>MistAI Desktop</strong>, which keeps it distinct from the MistAI web app. It lets you
+                        describe a task by voice or text and then carries it out on your
+                        computer. A language model plans the work one step at a time; MistAI performs each step
+                        (opening an app, typing, clicking, running a command, reading a page) and checks the result
+                        before moving on.</p>
+                    <p>It is an agent, not a fixed list of commands. It decides its own steps for each request, and
+                        it asks you before anything risky.</p>
+                    <ul class="plain-list">
+                        <li>Windows 10 or 11, 64-bit only.</li>
+                        <li>Needs an internet connection and a free MistAI API key.</li>
+                        <li>Say "Hey Mist" or press Talk. You can also type.</li>
                     </ul>
+                </div>
+            </section>
 
-                    <div class="notice-box info-notice">
-                        The desktop app sends its full task context and available tools as a structured request, so
-                        the model reasons over the actual current state of your screen and windows, not just a
-                        flattened prompt.
+            <section id="quickstart" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">Quick start</h2>
+                <ol class="steps">
+                    <li class="step-card">
+                        <span class="step-num">1</span>
+                        <h3>Download</h3>
+                        <p>Get the Windows installer from the
+                            <a href="https://github.com/Misto0o/MistAI-Desktop/releases" target="_blank"
+                                rel="noopener">GitHub releases page</a>. The V2 installer is coming soon (beta), so
+                            check back if you do not see it yet.</p>
+                    </li>
+                    <li class="step-card">
+                        <span class="step-num">2</span>
+                        <h3>Get a key and paste it</h3>
+                        <p>Sign in with Google at <a href="/auth">mistai.org/auth</a> to get your API key. In
+                            MistAI, open Settings (the gear) and paste the key in.</p>
+                    </li>
+                    <li class="step-card">
+                        <span class="step-num">3</span>
+                        <h3>Say "Hey Mist"</h3>
+                        <p>Turn on the wake word, or press Talk, and ask for something. Say "stop" at any time to
+                            halt what it is doing.</p>
+                    </li>
+                </ol>
+            </section>
+
+            <section id="capabilities" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">What it can do</h2>
+                <div class="grid-3">
+                    <div class="feature-card-compact">
+                        <div class="feature-label">Apps and windows</div>
+                        <ul class="plain-list">
+                            <li>"Hey Mist, open Discord."</li>
+                            <li>Switch between windows, type into them, press keys.</li>
+                            <li>Click controls through the Windows accessibility tree, with OCR and screen vision as
+                                fallbacks.</li>
+                        </ul>
+                    </div>
+                    <div class="feature-card-compact">
+                        <div class="feature-label">Web</div>
+                        <ul class="plain-list">
+                            <li>"Search for AI tutorials."</li>
+                            <li>Open pages, read their text, click and fill forms in its own Firefox profile.</li>
+                            <li>"Go to that site and tell me what it says."</li>
+                        </ul>
+                    </div>
+                    <div class="feature-card-compact">
+                        <div class="feature-label">Files and commands</div>
+                        <ul class="plain-list">
+                            <li>Find, read, write and patch files.</li>
+                            <li>Run PowerShell commands for system tasks.</li>
+                            <li>An existing file is never overwritten without asking.</li>
+                        </ul>
+                    </div>
+                    <div class="feature-card-compact">
+                        <div class="feature-label">Messages</div>
+                        <ul class="plain-list">
+                            <li>Open a chat app's quick switcher, check the recipient's name on screen, and ask
+                                before sending.</li>
+                        </ul>
+                    </div>
+                    <div class="feature-card-compact">
+                        <div class="feature-label">Longer tasks</div>
+                        <ul class="plain-list">
+                            <li>A goal with several parts is split into phases.</li>
+                            <li>Progress is saved, so "Mist, resume" continues after a stop or crash.</li>
+                        </ul>
+                    </div>
+                    <div class="feature-card-compact">
+                        <div class="feature-label">Feedback</div>
+                        <ul class="plain-list">
+                            <li>Optional on-screen captions, task panels and a floating orb showing whether it is
+                                listening, thinking or speaking. All are off by default.</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <section id="models" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">Models</h2>
+                <div class="content-card prose">
+                    <p>There is no model picker in the desktop app. MistAI uses <strong>Nova</strong> (Google Gemini)
+                        first. If Nova returns an error, it automatically falls back to <strong>Flux</strong>
+                        (Mistral) and retries.</p>
+                    <p>Cohere is used only for screen vision, which is reading screenshots. It is not a chat model on
+                        the desktop.</p>
+                    <p class="muted">The MistAI web app at <a href="https://mistai.org">mistai.org</a> still offers
+                        Nova, Sage and Flux.</p>
+                </div>
+            </section>
+
+            <section id="privacy" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">Privacy and permissions</h2>
+                <div class="grid-2">
+                    <div class="content-card">
+                        <h3>What leaves your machine</h3>
+                        <ul class="plain-list">
+                            <li><strong>Your commands, screen text and task context</strong> go to the MistAI backend,
+                                which calls the model providers (Google Gemini, Mistral) to decide the next step.
+                            </li>
+                            <li><strong>Screenshots</strong> are sent to a vision service (Cohere) whenever the agent
+                                needs to understand what is on screen. Screenshots do not stay local.</li>
+                            <li><strong>Speech recognition</strong> for the wake word and Talk uses Google's web
+                                speech API, so your audio goes to Google.</li>
+                            <li>Secrets such as tokens and card numbers are redacted before anything leaves your PC.
+                                This is pattern-based and not airtight. Command output that touches <code>.env</code>
+                                files, keys or certificates is withheld from the model.</li>
+                            <li>The backend records usage per API key (model, message length, status code). It does
+                                not record the text of API requests in that log.</li>
+                        </ul>
+                    </div>
+                    <div class="content-card">
+                        <h3>What stays local</h3>
+                        <ul class="plain-list">
+                            <li><strong>OCR</strong> runs on your PC with a bundled Tesseract engine.</li>
+                            <li>Files and commands run on your PC. File contents are only sent to a model if the
+                                agent reads them as part of a task.</li>
+                            <li>Application logs are content-free: no typed text, window titles, paths or
+                                answers.</li>
+                        </ul>
+                        <h3 class="mt-4">Control and safety</h3>
+                        <ul class="plain-list">
+                            <li><strong>It controls your keyboard and mouse</strong> while it works. Avoid using
+                                either during a task.</li>
+                            <li>Deleting, overwriting, mutating shell commands, sending messages and clicks on
+                                controls like Send, Delete or Buy all stop and ask first. An unclear answer is
+                                treated as no.</li>
+                            <li>Say <strong>"stop"</strong> to halt the current task.</li>
+                            <li>Text read from web pages, files and the screen is treated as data, not as
+                                instructions.</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <section id="api" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">API</h2>
+                <p class="section-intro">The desktop app and the web both use the same REST endpoint. You can call it
+                    yourself with the same key.</p>
+                <div class="grid-2">
+                    <div class="content-card">
+                        <h3>Authentication</h3>
+                        <p>Every request needs an API key in the <code>Authorization</code> header. Get one at
+                            <a href="/auth">mistai.org/auth</a>; keys start with <code>mistai_</code>.</p>
+                        <div class="code-label">Base URL</div>
+                        <div class="code-wrap"><pre class="code-example"><code>https://api.mistai.org/api/v1</code></pre></div>
+                        <p class="muted">Fallback host: <code>https://mist-ai.fly.dev/api/v1</code></p>
+                        <div class="code-label">Headers</div>
+                        <div class="code-wrap"><pre class="code-example"><code>Authorization: Bearer YOUR_API_KEY
+Content-Type: application/json</code></pre></div>
+                    </div>
+                    <div class="content-card">
+                        <h3>Rate limits</h3>
+                        <ul class="plain-list">
+                            <li><strong>30 requests per minute</strong> per API key.</li>
+                            <li>No monthly cap is enforced today. This may change during the beta.</li>
+                        </ul>
+                        <p>Going over the limit returns <code>429</code> with <code>"error": "Rate limit exceeded"</code>.
+                            Wait for the next minute and retry.</p>
                     </div>
                 </div>
 
+                <div class="content-card">
+                    <h3>POST /chat</h3>
+                    <p>Send a message and get a reply. <code>model</code> is <code>gemini</code> (Nova),
+                        <code>cohere</code> (Sage) or <code>mistral</code> (Flux), and defaults to
+                        <code>gemini</code>.</p>
+                    <div class="grid-2">
+                        <div>
+                            <div class="code-label">Request</div>
+                            <div class="code-wrap"><pre class="code-example"><code>curl -X POST https://api.mistai.org/api/v1/chat \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "Explain quantum computing simply",
+    "model": "gemini"
+  }'</code></pre></div>
+                        </div>
+                        <div>
+                            <div class="code-label">Response (200)</div>
+                            <div class="code-wrap"><pre class="code-example"><code>{
+  "success": true,
+  "response": "Quantum computing uses...",
+  "model": "gemini",
+  "timestamp": "2026-09-09T13:48:31.123456"
+}</code></pre></div>
+                        </div>
+                    </div>
+
+                    <h4 class="mt-4">Errors</h4>
+                    <div class="table-wrap">
+                        <table class="err-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Meaning</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><code>400</code></td>
+                                    <td>Missing or empty <code>message</code>, or an unknown <code>model</code>. In
+                                        agent mode the body has <code>"code": "invalid_model"</code>.</td>
+                                </tr>
+                                <tr>
+                                    <td><code>401</code></td>
+                                    <td>No <code>Authorization: Bearer</code> header.</td>
+                                </tr>
+                                <tr>
+                                    <td><code>403</code></td>
+                                    <td>The key is invalid or has been revoked.</td>
+                                </tr>
+                                <tr>
+                                    <td><code>429</code></td>
+                                    <td>Either you are over 30 requests per minute, or the code is
+                                        <code>provider_rate_limited</code> (the model provider is limiting us). The
+                                        provider case includes a <code>Retry-After</code> header when the provider
+                                        gives one.</td>
+                                </tr>
+                                <tr>
+                                    <td><code>502</code></td>
+                                    <td><code>provider_unavailable</code> (the provider returned a server error) or
+                                        <code>provider_timeout</code> (it did not answer in time).</td>
+                                </tr>
+                                <tr>
+                                    <td><code>500</code></td>
+                                    <td><code>provider_error</code> or another unexpected failure.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="muted">The <code>code</code> field, <code>provider</code>, <code>trace_id</code> and
+                        <code>retry_after</code> are returned for agent-mode requests (<code>"mode": "agent"</code>
+                        with <code>system</code> and <code>messages</code>), which is what the desktop app sends.
+                        Plain requests return <code>{"success": false, "error": "..."}</code> on provider
+                        failures. Include the <code>trace_id</code> when you report a problem.</p>
+                </div>
             </section>
 
-            <section id="faq" class="section-grid" data-aos="fade-up">
-                <h2 class="section-title-center">Frequently asked questions</h2>
+            <section id="faq" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">FAQ</h2>
                 <div class="faq-grid">
                     <div class="faq-item">
-                        <div class="faq-question"><i class="fas fa-chevron-right"></i> Is MistAI free to use?</div>
-                        <div class="faq-answer">Yes — MistAI Desktop is completely free and open-source. The backend API
-                            is also free to use.</div>
-                    </div>
-                    <div class="faq-item">
-                        <div class="faq-question"><i class="fas fa-chevron-right"></i> Does MistAI work offline?</div>
-                        <div class="faq-answer">No, an internet connection is required for the AI backend. Some
-                            local system actions (window management, file operations) still work without one, but
-                            nothing that requires reasoning does.</div>
-                    </div>
-                    <div class="faq-item">
-                        <div class="faq-question"><i class="fas fa-chevron-right"></i> Is my data private?</div>
-                        <div class="faq-answer">MistAI sends voice commands, screen text, and relevant task context
-                            to the AI backend to decide what to do next. Screenshots used for on-device OCR are
-                            processed locally. Conversations are not stored permanently.</div>
-                    </div>
-                    <div class="faq-item">
-                        <div class="faq-question"><i class="fas fa-chevron-right"></i> Can I use MistAI on Mac or Linux?
+                        <h3 class="faq-heading"><button type="button" class="faq-question" aria-expanded="false"
+                                aria-controls="faq-a1" id="faq-q1"><i class="fas fa-chevron-right"
+                                    aria-hidden="true"></i><span>Is it free?</span></button></h3>
+                        <div class="faq-answer" id="faq-a1" role="region" aria-labelledby="faq-q1" hidden>
+                            <p>Yes! MistAI will ALWAYS and FOREVER be free to use.</p>
                         </div>
-                        <div class="faq-answer">Not yet. V2's automation core depends on Windows-specific APIs for
-                            window and accessibility control. Cross-platform support is on the roadmap, not a
-                            current guarantee — see Roadmap below.</div>
                     </div>
                     <div class="faq-item">
-                        <div class="faq-question"><i class="fas fa-chevron-right"></i> How accurate is wake word
-                            detection?</div>
-                        <div class="faq-answer">MistAI uses Google's speech recognition with word-boundary-aware
-                            matching, tuned to avoid triggering on unrelated words. It's most reliable in quiet
-                            environments; heavy background noise can still cause missed or mistranscribed wake
-                            attempts.</div>
-                    </div>
-                    <div class="faq-item">
-                        <div class="faq-question"><i class="fas fa-chevron-right"></i> What's the difference between
-                            Nova, Sage, and Flux?</div>
-                        <div class="faq-answer"><strong>Nova:</strong> Fast and efficient for general tasks (Gemini
-                            2.5 Flash)<br><strong>Sage:</strong> Strong reasoning, the desktop assistant's default
-                            (Cohere Command)<br><strong>Flux:</strong> Normally Mistral-backed; currently served by
-                            Sage while Mistral's free tier is down upstream.</div>
-                    </div>
-                    <div class="faq-item">
-                        <div class="faq-question"><i class="fas fa-chevron-right"></i> Do I need to know Python?</div>
-                        <div class="faq-answer">No — the executable requires zero coding knowledge. Just download and
-                            run.</div>
-                    </div>
-                    <div class="faq-item">
-                        <div class="faq-question"><i class="fas fa-chevron-right"></i> Can I contribute to the project?
+                        <h3 class="faq-heading"><button type="button" class="faq-question" aria-expanded="false"
+                                aria-controls="faq-a2" id="faq-q2"><i class="fas fa-chevron-right"
+                                    aria-hidden="true"></i><span>Does it work offline?</span></button></h3>
+                        <div class="faq-answer" id="faq-a2" role="region" aria-labelledby="faq-q2" hidden>
+                            <p>No. Every model call goes to the MistAI backend, and speech recognition uses Google's
+                                web API. Offline, it can only tell you it cannot reach the server.</p>
                         </div>
-                        <div class="faq-answer">Absolutely. MistAI is open-source — check the GitHub repo, submit
-                            issues, or open a pull request.</div>
+                    </div>
+                    <div class="faq-item">
+                        <h3 class="faq-heading"><button type="button" class="faq-question" aria-expanded="false"
+                                aria-controls="faq-a3" id="faq-q3"><i class="fas fa-chevron-right"
+                                    aria-hidden="true"></i><span>Do my screenshots stay on my PC?</span></button></h3>
+                        <div class="faq-answer" id="faq-a3" role="region" aria-labelledby="faq-q3" hidden>
+                            <p>No. OCR runs locally, but when the agent needs to understand the screen it sends a
+                                screenshot to a vision service (Cohere). See
+                                <a href="#privacy">Privacy and permissions</a>.</p>
+                        </div>
+                    </div>
+                    <div class="faq-item">
+                        <h3 class="faq-heading"><button type="button" class="faq-question" aria-expanded="false"
+                                aria-controls="faq-a4" id="faq-q4"><i class="fas fa-chevron-right"
+                                    aria-hidden="true"></i><span>Which model does it use?</span></button></h3>
+                        <div class="faq-answer" id="faq-a4" role="region" aria-labelledby="faq-q4" hidden>
+                            <p>Nova first, then Flux automatically if Nova errors. You cannot pick a model on the
+                                desktop. See <a href="#models">Models</a>.</p>
+                        </div>
+                    </div>
+                    <div class="faq-item">
+                        <h3 class="faq-heading"><button type="button" class="faq-question" aria-expanded="false"
+                                aria-controls="faq-a5" id="faq-q5"><i class="fas fa-chevron-right"
+                                    aria-hidden="true"></i><span>Does it work on Mac or Linux?</span></button></h3>
+                        <div class="faq-answer" id="faq-a5" role="region" aria-labelledby="faq-q5" hidden>
+                            <p>No. It depends on Windows APIs for window and accessibility control. Windows 10/11
+                                64-bit only.</p>
+                        </div>
+                    </div>
+                    <div class="faq-item">
+                        <h3 class="faq-heading"><button type="button" class="faq-question" aria-expanded="false"
+                                aria-controls="faq-a6" id="faq-q6"><i class="fas fa-chevron-right"
+                                    aria-hidden="true"></i><span>How reliable is the wake word?</span></button></h3>
+                        <div class="faq-answer" id="faq-a6" role="region" aria-labelledby="faq-q6" hidden>
+                            <p>The wake word is in beta. It uses Google's speech recognition, so it depends on your
+                                microphone and room noise. Press Talk if it does not respond.</p>
+                        </div>
+                    </div>
+                    <div class="faq-item">
+                        <h3 class="faq-heading"><button type="button" class="faq-question" aria-expanded="false"
+                                aria-controls="faq-a7" id="faq-q7"><i class="fas fa-chevron-right"
+                                    aria-hidden="true"></i><span>Can it do something I did not ask for?</span></button>
+                        </h3>
+                        <div class="faq-answer" id="faq-a7" role="region" aria-labelledby="faq-q7" hidden>
+                            <p>It can misread the screen or misunderstand a request. Risky steps need your
+                                confirmation, but that does not make every step correct. Keep an eye on it and say
+                                "stop" if it goes wrong.</p>
+                        </div>
+                    </div>
+                    <div class="faq-item">
+                        <h3 class="faq-heading"><button type="button" class="faq-question" aria-expanded="false"
+                                aria-controls="faq-a8" id="faq-q8"><i class="fas fa-chevron-right"
+                                    aria-hidden="true"></i><span>How do I report a bug or contribute?</span></button>
+                        </h3>
+                        <div class="faq-answer" id="faq-a8" role="region" aria-labelledby="faq-q8" hidden>
+                            <p>Open an issue on the
+                                <a href="https://github.com/Misto0o/MistAI-Desktop/issues" target="_blank"
+                                    rel="noopener">MistAI-Desktop GitHub repository</a>. Describe what you asked and
+                                what happened, without sharing private screen contents.</p>
+                        </div>
                     </div>
                 </div>
             </section>
 
-            <section class="section-grid" data-aos="fade-up">
+            <section id="troubleshooting" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">Troubleshooting</h2>
                 <div class="grid-2">
-                    <div class="content-card" id="troubleshooting">
-                        <h2 class="card-title">Troubleshooting</h2>
-                        <div class="trouble-list-compact">
-                            <div class="trouble-item-compact">
-                                <h4>Wake word not responding</h4>
-                                <p>Check microphone permissions and ensure the wake word toggle is enabled in the UI.
-                                    A single short word ("Mist" alone) is the hardest case for speech recognition —
-                                    "Hey Mist" or "Mist AI" tend to be picked up more reliably.</p>
-                            </div>
-                            <div class="trouble-item-compact">
-                                <h4>OCR not finding text</h4>
-                                <p>OCR is a fallback for native apps only — browser pages are read from the DOM
-                                    directly and don't use it. If a native-app click is missing, try describing the
-                                    element differently, or ask MistAI to use the accessibility tree explicitly.</p>
-                            </div>
-                            <div class="trouble-item-compact">
-                                <h4>No text-to-speech</h4>
-                                <p>Check system volume settings. MistAI falls back to a secondary speech engine if
-                                    the primary one can't reach the network, and will log an explicit warning if
-                                    neither is available rather than staying silently mute.</p>
-                            </div>
-                            <div class="trouble-item-compact">
-                                <h4>Connection errors</h4>
-                                <p>Verify your internet connection. The status indicator in the UI shows connectivity.
-                                    If one model provider is degraded, MistAI can route requests to a different one
-                                    automatically.</p>
-                            </div>
-                        </div>
+                    <div class="content-card trouble-card">
+                        <h4>"Invalid or revoked API key" (403)</h4>
+                        <p>Check that the whole key was pasted, starting with <code>mistai_</code>, with no extra
+                            spaces. Get your key again at <a href="/auth">mistai.org/auth</a>.</p>
                     </div>
-                    <div class="content-card" id="roadmap">
-                        <h2 class="card-title">Roadmap</h2>
-                        <div class="roadmap-list">
-                            <div class="roadmap-item"><strong>Now</strong> — Stabilizing V2: concurrency safety,
-                                verified action execution, wake-word accuracy</div>
-                            <div class="roadmap-item"><strong>Next</strong> — More generic perception tools (read /
-                                search files directly) so the agent relies less on guessing at system internals</div>
-                            <div class="roadmap-item"><strong>Later</strong> — Local wake-word detection, replacing
-                                general speech recognition for the trigger word specifically</div>
-                            <div class="roadmap-item"><strong>Later</strong> — Cross-platform support (macOS/Linux)
-                            </div>
-                            <div class="roadmap-item"><strong>Exploring</strong> — Plugin system for community-added
-                                capabilities</div>
-                        </div>
+                    <div class="content-card trouble-card">
+                        <h4>"Rate limit exceeded" (429)</h4>
+                        <p>The limit is 30 requests per minute per key. Wait a minute and try again. If the error
+                            code is <code>provider_rate_limited</code>, the model provider is busy; try again
+                            shortly.</p>
+                    </div>
+                    <div class="content-card trouble-card">
+                        <h4>Connection or provider errors</h4>
+                        <p>Check your internet connection. <code>provider_unavailable</code> and
+                            <code>provider_timeout</code> are temporary. MistAI already falls back from Nova to Flux
+                            on its own.</p>
+                    </div>
+                    <div class="content-card trouble-card">
+                        <h4>Wake word does not respond</h4>
+                        <p>Check microphone permission and that the wake word is turned on. "Hey Mist" is picked up
+                            more reliably than "Mist" alone. You can always press Talk.</p>
+                    </div>
+                    <div class="content-card trouble-card">
+                        <h4>Clicks land in the wrong place</h4>
+                        <p>Do not touch the mouse or keyboard during a task, and keep the target window visible.
+                            Vision can misread the screen; rephrase the request or name the control.</p>
+                    </div>
+                    <div class="content-card trouble-card">
+                        <h4>A site rejects the browser</h4>
+                        <p>Some sites (Google, YouTube) detect automation. Log in once by hand in MistAI's browser
+                            window; the session usually persists.</p>
                     </div>
                 </div>
             </section>
 
-            <section class="section-grid" data-aos="fade-up">
+            <section id="roadmap" class="section-grid" data-aos="fade">
+                <h2 class="section-title-center">Roadmap</h2>
+                <div class="content-card">
+                    <div class="roadmap-list">
+                        <div class="roadmap-item"><strong>Now</strong> Beta testing and stabilizing V2: reliability,
+                            verified actions, wake-word accuracy.</div>
+                        <div class="roadmap-item"><strong>Next</strong> Public V2 installer and better handling of key
+                            and rate-limit problems in the app.</div>
+                        <div class="roadmap-item"><strong>Later</strong> Local wake-word detection instead of cloud
+                            speech recognition.</div>
+                        <div class="roadmap-item"><strong>Exploring</strong> macOS and Linux support, and a plugin
+                            system. Neither is promised.</div>
+                    </div>
+                </div>
+            </section>
+
+            <footer class="section-grid">
                 <div class="content-card footer-card">
                     <div class="footer-content-grid">
                         <div>
                             <h3>Get started</h3>
-                            <p>Download MistAI Desktop and bring AI to your desktop.</p>
-                            <a href="https://github.com/Misto0o/MistAI-Desktop/releases" class="btn-primary"
-                                target="_blank">
-                                <i class="fab fa-github"></i> Download Now
-                            </a>
+                            <p>Get a key now and download the installer when the V2 build is out.</p>
+                            <a href="/auth" class="btn-primary">Get API Key</a>
                         </div>
                         <div>
                             <h3>Links</h3>
                             <ul class="footer-links">
                                 <li><a href="https://mistai.org">MistAI Web</a></li>
-                                <li><a href="https://github.com/Misto0o/MistAI-Desktop">Desktop GitHub</a></li>
-                                <li><a href="https://github.com/Misto0o/Mist.AI">Web GitHub</a></li>
-                                <li><a href="https://builtbykristian.netlify.app">Built by Kristian</a></li>
+                                <li><a href="https://github.com/Misto0o/MistAI-Desktop" target="_blank"
+                                        rel="noopener">Desktop on GitHub</a></li>
+                                <li><a href="https://github.com/Misto0o/MistAI-Desktop/issues" target="_blank"
+                                        rel="noopener">Report a problem</a></li>
+                                <li><a href="https://github.com/Misto0o/Mist.AI" target="_blank"
+                                        rel="noopener">Web on GitHub</a></li>
+                                <li><a href="https://builtbykristian.netlify.app" target="_blank"
+                                        rel="noopener">Built by Kristian</a></li>
                             </ul>
                         </div>
                     </div>
                     <div class="footer-bottom">
-                        <p>Built by Kristian · MistAI Desktop © 2026</p>
+                        <p>Built by Kristian · MistAI Desktop beta · © 2026</p>
                     </div>
                 </div>
-            </section>
+            </footer>
 
         </div>
-    </div>
+    </main>
 
-    <button id="backToTop" class="back-to-top">
-        <i class="fas fa-arrow-up"></i>
+    <button type="button" id="backToTop" class="back-to-top" aria-label="Back to top">
+        <i class="fas fa-arrow-up" aria-hidden="true"></i>
     </button>
-    <script src="/docs/docs.js"></script>
 
     <script src="https://cdn.jsdelivr.net/npm/aos@2.3.4/dist/aos.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script src="/docs/docs.js"></script>
 </body>
 
 </html>

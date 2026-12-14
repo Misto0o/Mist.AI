@@ -1677,7 +1677,66 @@ Message: \"\"\"{user_message}\"\"\"
         return False
 
 
-async def tavily_search(query: str, max_results: int = 3):
+# /tavily result list limits: at most this many items, each snippet cut to
+# this many characters; only http/https URLs are kept.
+TAVILY_RESULTS_MAX = 8
+TAVILY_SNIPPET_MAX = 300
+TAVILY_TITLE_MAX = 200
+
+
+# The grounding string of one Tavily response (unchanged rules)
+def _tavily_grounding(response):
+    if not response:
+        return None
+    if "answer" in response and response["answer"]:
+        return response["answer"]
+    if "results" in response and len(response["results"]) > 0:
+        first_result = response["results"][0]
+        for field in ["content", "text", "snippet", "description"]:
+            if field in first_result and first_result[field]:
+                content = first_result[field].strip()
+                if content:
+                    return content
+        if "title" in first_result:
+            return f"{first_result.get('title', '')} - {first_result.get('url', '')}"
+    return None
+
+
+# The result list of one Tavily response: [{title, url, snippet}], capped
+def tavily_result_items(response, limit: int = TAVILY_RESULTS_MAX):
+    """http/https URLs only, at most ``limit`` (and TAVILY_RESULTS_MAX)
+    items, the snippet cut to TAVILY_SNIPPET_MAX characters."""
+    items = []
+    if not isinstance(response, dict):
+        return items
+    limit = max(0, min(int(limit), TAVILY_RESULTS_MAX))
+    for r in response.get("results") or []:
+        if len(items) >= limit:
+            break
+        if not isinstance(r, dict):
+            continue
+        url = str(r.get("url") or "").strip()
+        try:
+            parts = urlparse(url)
+        except ValueError:
+            continue
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+            continue
+        snippet = ""
+        for field in ("content", "text", "snippet", "description"):
+            if r.get(field):
+                snippet = " ".join(str(r[field]).split())
+                break
+        items.append({
+            "title": " ".join(str(r.get("title") or "").split())[:TAVILY_TITLE_MAX],
+            "url": url,
+            "snippet": snippet[:TAVILY_SNIPPET_MAX],
+        })
+    return items
+
+
+# One Tavily call: (grounding string or None, result list)
+async def tavily_search_with_results(query: str, max_results: int = 3):
     query = query[:400]
     try:
 
@@ -1687,25 +1746,17 @@ async def tavily_search(query: str, max_results: int = 3):
             response = client.search(
                 query=query, max_results=max_results, include_answer=True
             )
-            if not response:
-                return None
-            if "answer" in response and response["answer"]:
-                return response["answer"]
-            if "results" in response and len(response["results"]) > 0:
-                first_result = response["results"][0]
-                for field in ["content", "text", "snippet", "description"]:
-                    if field in first_result and first_result[field]:
-                        content = first_result[field].strip()
-                        if content:
-                            return content
-                if "title" in first_result:
-                    return f"{first_result.get('title', '')} - {first_result.get('url', '')}"
-            return None
+            return _tavily_grounding(response), tavily_result_items(response, max_results)
 
         return await asyncio.to_thread(sync_search)
     except Exception as e:
         log_err(f"Tavily search failed: {type(e).__name__}: {str(e)[:120]}")
-        return None
+        return None, []
+
+
+async def tavily_search(query: str, max_results: int = 3):
+    grounding, _results = await tavily_search_with_results(query, max_results)
+    return grounding
 
 
 async def get_grounding(user_message: str):
@@ -1729,10 +1780,17 @@ async def tavily_route():
     query = (data.get("query") or "").strip()
     if not query:
         return jsonify({"error": "Missing query"}), 400
+    # Optional "max_results" (1..TAVILY_RESULTS_MAX); default 3 as before.
     try:
-        grounding = await tavily_search(query)
+        max_results = int(data.get("max_results") or 3)
+    except (TypeError, ValueError):
+        max_results = 3
+    max_results = max(1, min(max_results, TAVILY_RESULTS_MAX))
+    try:
+        grounding, results = await tavily_search_with_results(query, max_results)
         return jsonify(
-            {"query": query, "grounding": grounding or "No relevant info found."}
+            {"query": query, "grounding": grounding or "No relevant info found.",
+             "results": results}
         )
     except Exception as e:
         log_err(f"Tavily error: {type(e).__name__}: {str(e)[:120]}")
