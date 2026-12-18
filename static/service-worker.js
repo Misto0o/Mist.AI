@@ -1,5 +1,5 @@
 // 🔥 Update this every deploy
-const VERSION = 'v15';
+const VERSION = 'v16';
 const CACHE_NAME = `mistai-cache-${VERSION}`;
 const ASSETS_TO_CACHE = [
   '/',
@@ -8,6 +8,7 @@ const ASSETS_TO_CACHE = [
   `/themes.css?v=${VERSION}`,
   `/script.js?v=${VERSION}`,
   '/mistaifaviocn/favicon.ico',
+  '/mistaifaviocn/favicon.svg',
   '/mistaifaviocn/favicon-32x32.png',
   '/mistaifaviocn/android-chrome-192x192.png'
 ];
