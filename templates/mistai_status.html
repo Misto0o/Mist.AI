@@ -20,7 +20,7 @@
     <meta property="og:description"
         content="Live status and uptime for MistAI services, including API, dashboard, and AI models." />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="/images/mistai_imresizer.jpg" />
+    <meta property="og:image" content="https://mistai.org/images/mistai_imresizer.jpg?v=2" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
 
@@ -41,225 +41,322 @@
         gtag('js', new Date());
         gtag('config', 'G-GLT3T5YYE9');
     </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;700&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --night: #0A1620;
+            --navy: #11213A;
+            --mist: #E6F0FA;
+            --rain: #93B5D6;
+            --line: rgba(147, 181, 214, 0.18);
+            --ring-blue: #3383F4;
+            --online: #3CCFB0;
+            --down: #F2766B;
+            --checking: #93B5D6;
+            --state: var(--checking);
+        }
+
+        .status[data-state="online"] { --state: var(--online); }
+        .status[data-state="down"],
+        .status[data-state="unreachable"] { --state: var(--down); }
+
         * {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
         }
 
+        html {
+            background: var(--night);
+        }
+
         body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #0d0d0d 0%, #1a1a2e 100%);
-            color: white;
+            font-family: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+            color: var(--mist);
+            background: var(--night);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .status {
             min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         }
 
-        .container {
-            max-width: 700px;
-            width: 100%;
+        /* Left: the logo as a status light */
+        .stage {
+            position: relative;
+            display: grid;
+            place-items: center;
+            padding: 4rem 2rem;
+            background: var(--navy);
+            border-right: 1px solid var(--line);
+            overflow: hidden;
         }
 
-        .box {
-            padding: 40px;
-            background: rgba(255, 255, 255, 0.05);
-            border-radius: 16px;
-            backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        .halo {
+            position: relative;
+            width: min(400px, 72%);
+            aspect-ratio: 1;
         }
 
-        h1 {
-            font-size: 2.5rem;
-            margin-bottom: 10px;
-            background: linear-gradient(135deg, #ff6b6b, #feca57);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-
-        .subtitle {
-            font-size: 1.1rem;
-            opacity: 0.7;
-            margin-bottom: 30px;
-        }
-
-        .status-section {
-            background: rgba(0, 0, 0, 0.3);
-            border-radius: 12px;
-            padding: 20px;
-            margin: 20px 0;
-        }
-
-        .status-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 12px 0;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-        }
-
-        .status-item:last-child {
-            border-bottom: none;
-        }
-
-        .status-label {
-            font-weight: 600;
-            opacity: 0.8;
-        }
-
-        .status-value {
-            font-family: 'Courier New', monospace;
-            padding: 4px 12px;
-            border-radius: 6px;
-            background: rgba(255, 255, 255, 0.1);
-        }
-
-        .status-value.error {
-            background: rgba(255, 107, 107, 0.2);
-            color: #ff6b6b;
-        }
-
-        .status-value.warning {
-            background: rgba(254, 202, 87, 0.2);
-            color: #feca57;
-        }
-
-        .status-value.success {
-            background: rgba(46, 213, 115, 0.2);
-            color: #2ed573;
-        }
-
-        .error-message {
-            background: rgba(255, 107, 107, 0.1);
-            border-left: 4px solid #ff6b6b;
-            padding: 15px;
-            border-radius: 8px;
-            margin: 20px 0;
-            font-size: 0.95rem;
-            line-height: 1.6;
-        }
-
-        .button-group {
-            display: flex;
-            gap: 15px;
-            margin-top: 30px;
-            flex-wrap: wrap;
-        }
-
-        .btn {
-            flex: 1;
-            min-width: 140px;
-            padding: 12px 24px;
-            border: none;
-            border-radius: 8px;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            text-decoration: none;
-            display: inline-block;
-            text-align: center;
-        }
-
-        .btn-primary {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-        }
-
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-        }
-
-        .btn-secondary {
-            background: rgba(255, 255, 255, 0.1);
-            color: white;
-            border: 1px solid rgba(255, 255, 255, 0.2);
-        }
-
-        .btn-secondary:hover {
-            background: rgba(255, 255, 255, 0.15);
-        }
-
-        .loader {
-            display: inline-block;
-            width: 16px;
-            height: 16px;
-            border: 2px solid rgba(255, 255, 255, 0.3);
-            border-top-color: white;
+        .halo::before {
+            content: '';
+            position: absolute;
+            inset: -9%;
             border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-            margin-left: 8px;
+            border: 1px solid color-mix(in srgb, var(--state) 45%, transparent);
+            transition: border-color 0.6s ease;
         }
 
-        @keyframes spin {
-            to {
-                transform: rotate(360deg);
+        .halo img {
+            position: relative;
+            display: block;
+            width: 100%;
+            height: auto;
+            transition: filter 0.6s ease;
+        }
+
+        .status[data-state="down"] .halo img,
+        .status[data-state="unreachable"] .halo img {
+            filter: saturate(0.55) brightness(0.9);
+        }
+
+        .status.is-checking .halo::before {
+            animation: breathe 1.6s ease-in-out infinite;
+        }
+
+        @keyframes breathe {
+            50% {
+                opacity: 0.35;
+                transform: scale(1.03);
             }
         }
 
-        .timestamp {
-            text-align: center;
-            margin-top: 20px;
-            opacity: 0.5;
-            font-size: 0.9rem;
+        /* Right: the report */
+        .report {
+            align-self: center;
+            width: 100%;
+            max-width: 36rem;
+            padding: 4rem clamp(2rem, 6vw, 5.5rem);
+        }
+
+        h1 {
+            font-size: clamp(2.4rem, 4.4vw, 3.75rem);
+            font-weight: 700;
+            line-height: 1.05;
+            letter-spacing: -0.025em;
+            margin-bottom: 1.1rem;
+        }
+
+        .lede {
+            font-size: 1.2rem;
+            line-height: 1.55;
+            color: var(--rain);
+            max-width: 32rem;
+        }
+
+        .facts {
+            margin: 2.75rem 0 2.5rem;
+            border-top: 1px solid var(--line);
+        }
+
+        .facts > div {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 1rem;
+            padding: 1rem 0;
+            border-bottom: 1px solid var(--line);
+            font-size: 1.05rem;
+        }
+
+        .facts dt {
+            color: var(--rain);
+        }
+
+        .facts dd {
+            font-weight: 500;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+        }
+
+        #server-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            color: var(--state);
+            transition: color 0.6s ease;
+        }
+
+        #server-status::before {
+            content: '';
+            width: 0.6rem;
+            height: 0.6rem;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 1rem 1.75rem;
+        }
+
+        .btn {
+            font: inherit;
+            font-size: 1.05rem;
+            font-weight: 500;
+            padding: 0.85rem 1.6rem;
+            border: 0;
+            border-radius: 10px;
+            background: var(--mist);
+            color: var(--navy);
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+
+        .btn:hover {
+            background: #ffffff;
+        }
+
+        .btn:disabled {
+            cursor: progress;
+            background: var(--rain);
+        }
+
+        .link {
+            font-size: 1.05rem;
+            font-weight: 500;
+            color: var(--mist);
+            text-decoration: underline;
+            text-decoration-color: var(--line);
+            text-underline-offset: 0.3em;
+            text-decoration-thickness: 1px;
+            transition: text-decoration-color 0.2s ease;
+        }
+
+        .link:hover {
+            text-decoration-color: var(--mist);
+        }
+
+        .btn:focus-visible,
+        .link:focus-visible {
+            outline: 2px solid var(--ring-blue);
+            outline-offset: 3px;
+            border-radius: 10px;
+        }
+
+        .note {
+            margin-top: 1.75rem;
+            font-size: 0.95rem;
+            color: var(--rain);
+        }
+
+        .note[hidden] {
+            display: none;
+        }
+
+        @media (max-width: 860px) {
+            .status {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto 1fr;
+            }
+
+            .stage {
+                padding: 3rem 1.5rem 2.5rem;
+                border-right: 0;
+                border-bottom: 1px solid var(--line);
+            }
+
+            .halo {
+                width: min(220px, 56vw);
+            }
+
+            .report {
+                align-self: start;
+                max-width: none;
+                padding: 2.5rem 1.5rem 3rem;
+            }
+
+            .lede {
+                font-size: 1.1rem;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before {
+                animation: none !important;
+                transition: none !important;
+            }
         }
     </style>
 </head>
 
 <body>
-    <div class="container">
-        <div class="box">
-            <h1 id="main-title">⚠️ Mist.AI Status</h1>
-            <p class="subtitle" id="main-subtitle">Checking server status...</p>
-
-            <div class="status-section">
-                <h3 style="margin-bottom: 15px; opacity: 0.9;">System Status</h3>
-
-                <div class="status-item">
-                    <span class="status-label">Server Status</span>
-                    <span class="status-value error" id="server-status">DOWN</span>
-                </div>
-
-                <div class="status-item">
-                    <span class="status-label">Environment</span>
-                    <span class="status-value warning" id="environment">Loading...</span>
-                </div>
-
-                <div class="status-item">
-                    <span class="status-label">Error Type</span>
-                    <span class="status-value error" id="error-type">Loading...</span>
-                </div>
-
-                <div class="status-item">
-                    <span class="status-label">Last Check</span>
-                    <span class="status-value" id="last-check">Just now</span>
-                </div>
+    <main class="status" id="status" data-state="checking">
+        <div class="stage">
+            <div class="halo">
+                <img src="/images/mistai-v10-master.svg" width="400" height="400" alt="Mist.AI logo" />
             </div>
-
-            <div class="error-message" id="error-details">
-                <strong>📋 What happened?</strong><br>
-                Something caused Mist.AI to stop working. This could be due to API rate limits, a backend crash, or
-                maintenance. Kristian is working to restore service as quickly as possible.
-            </div>
-
-            <div class="button-group">
-                <button class="btn btn-primary" onclick="checkStatus()">
-                    Check Status <span class="loader" id="check-loader" style="display: none;"></span>
-                </button>
-                <a href="#" class="btn btn-secondary" id="home-link">Return Home</a>
-            </div>
-
-            <p class="timestamp" id="timestamp"></p>
         </div>
-    </div>
+
+        <section class="report" aria-live="polite">
+            <h1 id="main-title">Checking Mist.AI…</h1>
+            <p class="lede" id="main-subtitle">This only takes a second.</p>
+
+            <dl class="facts">
+                <div>
+                    <dt>Status</dt>
+                    <dd><span id="server-status">Checking</span></dd>
+                </div>
+                <div>
+                    <dt>Last checked</dt>
+                    <dd id="last-check">Not yet</dd>
+                </div>
+            </dl>
+
+            <div class="actions">
+                <button type="button" class="btn" id="check-btn">Check again</button>
+                <a href="https://mistai.org" class="link" id="home-link">Go to Mist.AI</a>
+            </div>
+
+            <p class="note">This page checks again by itself every 30 seconds.</p>
+            <p class="note" id="environment" hidden></p>
+        </section>
+    </main>
 
     <script>
+        const CHECK_EVERY_MS = 30000;
+        const REQUEST_TIMEOUT_MS = 10000;
+
+        const COPY = {
+            checking: {
+                title: 'Checking Mist.AI…',
+                lede: 'This only takes a second.',
+                status: 'Checking'
+            },
+            online: {
+                title: 'Mist.AI is online.',
+                lede: 'Everything is working. You can go back to chatting.',
+                status: 'Online'
+            },
+            down: {
+                title: 'Mist.AI is down right now.',
+                lede: 'Chat is paused while it gets fixed. You can leave this page open; it will tell you when Mist.AI is back.',
+                status: 'Down'
+            },
+            unreachable: {
+                title: 'Can\u2019t reach Mist.AI.',
+                lede: 'The server didn\u2019t answer. Check your connection, or try again in a minute.',
+                status: 'No response'
+            }
+        };
+
         // Detect environment and set API URL
         function getEnvironment() {
             const hostname = window.location.hostname;
@@ -267,7 +364,8 @@
 
             if (protocol === 'file:' || hostname === 'localhost' || hostname === '127.0.0.1') {
                 return {
-                    name: 'Local Development',
+                    name: 'Local development',
+                    isLocal: true,
                     apiUrl: 'http://127.0.0.1:5000',
                     homeUrl: 'http://127.0.0.1:5000'
                 };
@@ -276,94 +374,68 @@
             // Production - always use Fly.dev for API, mistai.org for home
             return {
                 name: 'Production',
+                isLocal: false,
                 apiUrl: 'https://mist-ai.fly.dev',
                 homeUrl: 'https://mistai.org'
             };
         }
 
-        function updateEnvironmentInfo() {
-            const env = getEnvironment();
-            document.getElementById('environment').textContent = env.name;
-            document.getElementById('environment').className = 'status-value success';
-            document.getElementById('timestamp').textContent =
-                `Last updated: ${new Date().toLocaleTimeString()}`;
+        const env = getEnvironment();
+        const root = document.getElementById('status');
+        const titleEl = document.getElementById('main-title');
+        const ledeEl = document.getElementById('main-subtitle');
+        const statusEl = document.getElementById('server-status');
+        const lastCheckEl = document.getElementById('last-check');
+        const checkBtn = document.getElementById('check-btn');
+        let checking = false;
 
-            // Make "Return Home" always go to mistai.org (except localhost)
-            const homeLink = document.getElementById('home-link');
-            homeLink.href = env.homeUrl;
+        function setState(state) {
+            const copy = COPY[state];
+            root.dataset.state = state;
+            titleEl.textContent = copy.title;
+            ledeEl.textContent = copy.lede;
+            statusEl.textContent = copy.status;
+            document.title = `Mist.AI status: ${copy.status}`;
         }
 
-        // Check server status
         async function checkStatus() {
-            const loader = document.getElementById('check-loader');
-            const statusEl = document.getElementById('server-status');
-            const errorTypeEl = document.getElementById('error-type');
-            const lastCheckEl = document.getElementById('last-check');
-            const errorDetailsEl = document.getElementById('error-details');
-            const mainTitle = document.getElementById('main-title');
-            const mainSubtitle = document.getElementById('main-subtitle');
+            if (checking) return;
+            checking = true;
+            root.classList.add('is-checking');
+            checkBtn.disabled = true;
+            checkBtn.textContent = 'Checking…';
 
-            loader.style.display = 'inline-block';
-
+            let state;
             try {
-                const env = getEnvironment();
-                const response = await fetch(`${env.apiUrl}/status`);
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+                const response = await fetch(`${env.apiUrl}/status`, { cache: 'no-store', signal: controller.signal });
+                clearTimeout(timer);
                 const data = await response.json();
-
-                if (data.is_down) {
-                    // System is DOWN
-                    mainTitle.textContent = '⚠️ Mist.AI is Down';
-                    mainSubtitle.textContent = 'We\'re experiencing technical difficulties';
-                    statusEl.textContent = 'DOWN';
-                    statusEl.className = 'status-value error';
-                    errorTypeEl.textContent = data.down_reason || 'System Error';
-                    errorDetailsEl.innerHTML = `<strong>📋 Status:</strong><br>${data.message || 'Mist.AI is currently unavailable.'}`;
-                } else {
-                    // System is ONLINE
-                    mainTitle.textContent = '✅ Mist.AI is Online';
-                    mainSubtitle.textContent = 'All systems operational';
-                    statusEl.textContent = 'ONLINE';
-                    statusEl.className = 'status-value success';
-                    errorTypeEl.textContent = 'Service Operational';
-                    errorTypeEl.className = 'status-value success';
-                    errorDetailsEl.innerHTML = '<strong>✅ Good news!</strong><br>Mist.AI is operational and ready to chat!';
-                    errorDetailsEl.style.background = 'rgba(46, 213, 115, 0.1)';
-                    errorDetailsEl.style.borderLeft = '4px solid #2ed573';
-                }
-
-                lastCheckEl.textContent = 'Just now';
+                state = data.is_down ? 'down' : 'online';
             } catch (error) {
                 console.error('Status check failed:', error);
-                mainTitle.textContent = '❌ Connection Failed';
-                mainSubtitle.textContent = 'Unable to reach server';
-                errorTypeEl.textContent = 'Connection Failed';
-                errorDetailsEl.innerHTML = '<strong>⚠️ Cannot reach server</strong><br>Unable to connect to the backend. Please check your internet connection or try again later.';
+                state = 'unreachable';
             }
 
-            loader.style.display = 'none';
-            updateEnvironmentInfo();
+            setState(state);
+            lastCheckEl.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+            root.classList.remove('is-checking');
+            checkBtn.disabled = false;
+            checkBtn.textContent = 'Check again';
+            checking = false;
         }
 
-        // Auto-check status every 30 seconds
-        let autoCheckInterval;
-        function startAutoCheck() {
-            autoCheckInterval = setInterval(() => {
-                checkStatus();
-            }, 30000);
-        }
-
-        // Initialize page
         window.addEventListener('DOMContentLoaded', () => {
-            updateEnvironmentInfo();
-            checkStatus();
-            startAutoCheck();
-        });
-
-        // Clean up interval on page unload
-        window.addEventListener('beforeunload', () => {
-            if (autoCheckInterval) {
-                clearInterval(autoCheckInterval);
+            document.getElementById('home-link').href = env.homeUrl;
+            if (env.isLocal) {
+                const envEl = document.getElementById('environment');
+                envEl.textContent = `${env.name}: checking ${env.apiUrl}`;
+                envEl.hidden = false;
             }
+            checkBtn.addEventListener('click', checkStatus);
+            checkStatus();
+            setInterval(checkStatus, CHECK_EVERY_MS);
         });
     </script>
 </body>

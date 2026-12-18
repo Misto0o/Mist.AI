@@ -817,6 +817,33 @@
         color: var(--dim);
     }
 
+    /* Faded master-logo watermark behind the dev note */
+    .lore-panel> :not(.lore-watermark) {
+        position: relative;
+        z-index: 1;
+    }
+
+    .lore-watermark {
+        position: absolute;
+        left: 71%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: 640px;
+        height: 640px;
+        max-width: none;
+        opacity: 0.2;
+        z-index: 0;
+        pointer-events: none;
+        user-select: none;
+    }
+
+    @media (max-width: 900px) {
+        .lore-watermark {
+            width: 420px;
+            height: 420px;
+        }
+    }
+
     /* ── RESPONSIVE ─── */
     @media (max-width: 860px) {
         .hero-section {

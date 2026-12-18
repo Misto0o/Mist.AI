@@ -31,7 +31,7 @@ self.addEventListener('activate', (event) => {
   console.log(`[SW] Activating ${VERSION} - nuking old caches...`);
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.map(key => {
+      Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => {
         console.log(`[SW] Deleting cache: ${key}`);
         return caches.delete(key);
       }))
