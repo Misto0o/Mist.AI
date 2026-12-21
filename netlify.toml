@@ -2,6 +2,12 @@
   publish = "static"
 
   [[redirects]]
+  from = "/favicon.ico"
+  to = "/mistaifaviocn/favicon.ico"
+  status = 200
+  force = true
+
+  [[redirects]]
   from = "/status-page"
   to = "https://mist-ai.fly.dev/status-page"
   status = 200
