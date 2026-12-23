@@ -97,7 +97,7 @@ app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # rejects absurd payloads w
 
 # Central config — single source of truth for models/limits.
 VALID_MODELS = ["gemini", "cohere", "mistral"]
-GEMINI_MODEL = "gemini-3.6-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 COHERE_MODEL = "command-a-plus-05-2026"
 MISTRAL_MODEL = "mistral-small-latest"
 ROUTER_MODEL = "command-r7b-12-2024"
@@ -2728,7 +2728,7 @@ AGENT_COHERE_MODELS = (
     "command-r-plus-08-2024",
     "command-r7b-12-2024",
 )
-AGENT_GEMINI_MODEL = "gemini-2.5-flash"
+AGENT_GEMINI_MODEL = "gemini-3.8-flash"
 AGENT_MISTRAL_MODEL = MISTRAL_MODEL
 # Agent mode is model -> exactly one provider. Anything else is a 400.
 AGENT_PROVIDERS = ("gemini", "mistral", "cohere")
