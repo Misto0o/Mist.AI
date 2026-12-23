@@ -7,6 +7,10 @@
    ========================================================================== */
 (() => {
 
+    // The story-feedback popup. Set to false to turn it off for everyone.
+    const STORY_POPUP_ENABLED = true;
+    const STORY_POPUP_KEY = "mistai-story-popup-dismissed";
+
     // Every magic number lives here.
     const CONFIG = {
         PASTED_THRESHOLD: 200,
@@ -733,13 +737,22 @@
         await requestReply({
             userMessage, pasted: pastedSnapshot || [], images: sendImages, threadId, userIP, context,
             onAccepted: cut && (() => applyEditCut(threadId, cut, context, edit.element, stored.el)),
+            // Daily limit: put plain text back in the box. A message with images
+            // or pasted blocks stays in the chat, where Retry can re-send it.
+            onLimit: () => {
+                if (pastedSnapshot || thumbImages.length) return;
+                removeStoredMessage(threadId, stored.ts);
+                stored.el?.remove();
+                userInput.value = userMessage;
+                localStorage.setItem("mistai-draft", userMessage);
+            },
         });
     }
 
     // Requests and renders one reply; shared by sendMessage and regenerate. The
     // caller has set canSendMessage = false; the finally block is the only
     // place that unlocks, so a Stop can't let a second send in early.
-    async function requestReply({ userMessage, pasted, images, threadId, userIP, context, onAccepted }) {
+    async function requestReply({ userMessage, pasted, images, threadId, userIP, context, onAccepted, onLimit }) {
         const userInput = document.getElementById("user-input");
         const messagesDiv = document.getElementById("chat-box");
         const controller = new AbortController();
@@ -804,6 +817,17 @@
                 removeThinkingBubble();
                 if (userIP) storeBannedIP(userIP);
                 disableChat();
+                return;
+            }
+
+            if (response.status === 429) {
+                const data = await response.json().catch(() => ({}));
+                removeThinkingBubble();
+                onLimit?.();
+                const back = data.reset_at
+                    ? ` (${new Date(data.reset_at * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })})`
+                    : "";
+                renderMessage((data.error || "You've reached the free limit for now.") + back, "bot-message");
                 return;
             }
 
@@ -935,11 +959,21 @@
         if (last?.classList.contains("bot-message")) last.remove();
 
         // Only a saved reply has stored data and a memory pair to remove.
+        let restore;
         if (target.hasReply) {
             const state = loadState();
+            const memory = readJSON(`chatMemory-${threadId}`, []);
             const botMsg = state.chats[threadId].pop();
             saveState(state);
             popMemoryPair(threadId, botMsg.text);
+            restore = () => {
+                const now = loadState();
+                now.chats[threadId]?.push(botMsg);
+                saveState(now);
+                writeJSON(`chatMemory-${threadId}`, memory);
+                if (threadId === currentThread) chatMemory = memory;
+                switchThread(threadId);
+            };
         }
 
         const { user } = target;
@@ -953,6 +987,11 @@
         await requestReply({
             userMessage: user.text || "", pasted: user.pasted || [], images, threadId,
             userIP: await getUserIP(), context: chatMemory,
+            onLimit: () => {
+                if (!restore) return;
+                restore();
+                showNotification("Daily limit reached, so your last reply was kept.");
+            },
         });
     }
 
@@ -1278,6 +1317,13 @@
 
     function handleNewMessageSilent(text, sender = "user", file = null) {
         _storeNewMessage(text, sender, file, true);
+    }
+
+    function removeStoredMessage(threadId, ts) {
+        const state = loadState();
+        if (!state.chats[threadId]) return;
+        state.chats[threadId] = state.chats[threadId].filter(m => m.ts !== ts);
+        saveState(state);
     }
 
     function removeLastUserMessage(threadId) {
@@ -1882,6 +1928,7 @@
         initKonami();
         initToolsMenu();
         initMobileSendButton();
+        initStoryPopup();
         startCapabilitiesTicker();
         startDownModeChecker();
     });
@@ -2037,6 +2084,10 @@
     async function uploadFile(file, text = "") {
         const formData = new FormData();
         formData.append("file", file);
+        // Uploads are ban-checked too.
+        formData.append("token", getUserToken());
+        const userIP = await getUserIP();
+        if (userIP) formData.append("ip", userIP);
         try {
             const response = await fetch(getBackendBase() + "/chat", {
                 method: "POST",
@@ -2157,6 +2208,45 @@
 
         if (closeSettingsBtn) closeSettingsBtn.onclick = () => { settingsModal.style.display = "none"; };
         window.addEventListener("click", event => { if (event.target === settingsModal) settingsModal.style.display = "none"; });
+    }
+
+    function initStoryPopup() {
+        const popup = document.getElementById("story-popup");
+        if (!STORY_POPUP_ENABLED || !popup?.showModal || localStorage.getItem(STORY_POPUP_KEY)) return;
+        const form = document.getElementById("story-popup-form");
+        const text = document.getElementById("story-popup-text");
+        const send = document.getElementById("story-popup-send");
+        const status = document.getElementById("story-popup-status");
+
+        // "close" covers the X, Escape and a successful send.
+        popup.addEventListener("close", () => localStorage.setItem(STORY_POPUP_KEY, "1"));
+        document.getElementById("story-popup-close").addEventListener("click", () => popup.close());
+
+        form.addEventListener("submit", async e => {
+            e.preventDefault();
+            if (!text.value.trim()) return;
+            send.disabled = true;
+            status.textContent = "Sending...";
+            try {
+                const response = await fetch(getBackendBase() + "/api/feedback", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    // The token only limits how often; it isn't saved with the text.
+                    body: JSON.stringify({ text: text.value, token: getUserToken() }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || "Couldn't send that. Please try again.");
+                status.textContent = "Thank you! 💙";
+                setTimeout(() => popup.close(), 1500);
+            } catch (error) {
+                status.textContent = error instanceof TypeError
+                    ? "Couldn't reach the server. Please try again."
+                    : error.message;
+                send.disabled = false;
+            }
+        });
+
+        popup.showModal();
     }
 
     function initSlashCommands() {

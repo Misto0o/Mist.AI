@@ -49,7 +49,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css" />
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=21" />
+    <link rel="stylesheet" href="styles.css?v=22" />
     <link rel="stylesheet" href="themes.css?v=14" />
 
     <!-- Font Awesome Icons -->
@@ -252,7 +252,7 @@
             MistAI can make mistakes. Double-check important responses.
         </p>
         <h5 class="created-by">Created by <a href="https://builtbykristian.netlify.app" target="_blank">Kristian
-                Cook</a></h5>
+                Cook</a> · <a href="/privacy.html" target="_blank">Privacy</a></h5>
     </div>
 
     <!-- Overlay background-->
@@ -286,9 +286,24 @@
                 <li><a href="https://mistai.org/docs" target="_blank"><i class="fa-solid fa-book"></i> Docs And
                         API</a></li>
                 <li><a onclick="openReadmeModal()"><i class="fa-solid fa-circle-question"></i> Help / README</a></li>
+                <li><a href="/privacy.html" target="_blank"><i class="fa-solid fa-shield-halved"></i> Privacy
+                        Policy</a></li>
             </ul>
         </div>
     </div>
+
+    <!-- Story feedback popup. Turn off with STORY_POPUP_ENABLED in script.js. -->
+    <dialog id="story-popup" class="story-popup" aria-labelledby="story-popup-title">
+        <button type="button" id="story-popup-close" class="story-popup-close" aria-label="Close">&times;</button>
+        <h2 id="story-popup-title">Writing stories with Mist? I'd love to know what you like and what would make it better!</h2>
+        <form id="story-popup-form">
+            <textarea id="story-popup-text" maxlength="1000" rows="5" required
+                aria-label="Your feedback" placeholder="Tell me what you think..."></textarea>
+            <p class="story-popup-note">Anonymous. Please don't include your name or contact info.</p>
+            <p class="story-popup-status" id="story-popup-status" role="status"></p>
+            <button type="submit" id="story-popup-send" class="story-popup-send">Send feedback</button>
+        </form>
+    </dialog>
 
     <div class="theme-container">
         <label for="theme-select">Theme:</label>
@@ -308,7 +323,7 @@
         </select>
     </div>
 
-    <script src="script.js?v=22" defer></script>
+    <script src="script.js?v=23" defer></script>
 </body>
 
 </html>

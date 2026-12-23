@@ -57,6 +57,20 @@
       font-size: 0.9rem;
     }
 
+    h2 {
+      font-size: 1.15rem;
+      margin: 1.5rem 0 0.5rem;
+    }
+
+    ul {
+      margin: 0 0 1rem 1.25rem;
+      line-height: 1.6;
+    }
+
+    li {
+      margin-bottom: 0.4rem;
+    }
+
     footer {
       margin-top: 2rem;
       font-size: 0.9rem;
@@ -68,14 +82,41 @@
 <body>
   <div class="container">
     <h1>Privacy Policy for Mist.AI</h1>
-    <p><strong>Last updated:</strong> February 7th 2026</p>
+    <p><strong>Last updated:</strong> December 23rd 2026</p>
 
-    <p>Mist.AI does not collect, store, or share any personal user data.</p>
+    <h2>Your chats</h2>
+    <p>Your chat history is saved in your own browser. Separately, when you chat on the Mist.AI website, the
+      server logs each message and reply (up to the first 800 characters of each) with your
+      <strong>IP address</strong>, the time and the model used.</p>
+    <p><strong>Why:</strong> to fix problems, improve Mist.AI, and block people who abuse it.</p>
+    <p><strong>How long:</strong> chat logs are <strong>automatically deleted after 90 days</strong>. Disk
+      backups made by the host (Fly.io) can hold a copy for about 5 more days. Fly.io also keeps short server
+      logs, which include your IP address and the start of messages, searchable for about 7 days.</p>
+    <p>Messages from the browser extensions, MistAI Desktop and the API are not saved to the chat log, though
+      web searches they trigger can appear in the short server logs.</p>
 
-    <p>All processing is either done locally in your browser or through the Mist.AI backend 
-      (<code>https://mist-ai.fly.dev</code>) which follows secure data handling practices. 
-      No data is saved or tracked beyond each session.
-    </p>
+    <h2>Other things stored</h2>
+    <ul>
+      <li><strong>Free message limit:</strong> a random ID saved in your browser and your IP address, with a
+        count. Counts are cleared after their 24 hours end.</li>
+      <li><strong>Bans:</strong> IP address and browser ID, kept until the ban is removed.</li>
+      <li><strong>Story feedback:</strong> only the text you write and the date. No name, IP address or ID is
+        saved with it. It is kept until the developer deletes it.</li>
+      <li><strong>API accounts:</strong> if you sign in with Google to get an API key, your email address,
+        Google account ID and key usage counts are kept.</li>
+    </ul>
+
+    <h2>Services that receive your data</h2>
+    <ul>
+      <li>Messages and images go to Google (Gemini), Cohere or Mistral to write replies.</li>
+      <li>Web searches go to Tavily, and weather lookups to OpenWeather.</li>
+      <li>Documents you upload are read by the server to get their text; the file itself is not saved. The text
+        is sent to the AI model along with your following messages.</li>
+      <li>The website uses Google Analytics, and asks ipify.org for your IP address.</li>
+    </ul>
+
+    <p>Please don't share passwords or other sensitive personal details in chats. To ask for your data to be
+      deleted, use the email below.</p>
 
     <p>If you have any questions, contact <a href="mailto:misttwist@icloud.com" style="color: var(--accent); text-decoration: none;">misttwist@icloud.com</a>.</p>
 

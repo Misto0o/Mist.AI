@@ -23,7 +23,7 @@ import threading
 import queue as queue_module
 from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from types import SimpleNamespace
 import hashlib
@@ -68,13 +68,14 @@ from api_key_system import (
 
 load_dotenv()
 
+import usage_limits  # noqa: E402 - reads its numbers from the environment
+
 # Fail fast and name exactly what's missing.
 REQUIRED_ENV_VARS = [
     "GEMINI_API_KEY",
     "COHERE_API_KEY",
     "OPENWEATHER_API_KEY",
     "THE_NEWS_API_KEY",
-    "GOFLIE_API_KEY",
     "MISTRAL_API_KEY",
     "ADMIN_USERNAME",
     "ADMIN_PASSWORD",
@@ -244,17 +245,63 @@ LOG_DIR = (
 )
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_FILE = os.path.join(LOG_DIR, "chat_logs.json")
+LOG_RETENTION_DAYS = 90  # the privacy page states this number
+LOG_PRUNE_INTERVAL_SECS = 60 * 60
 
 log_queue = queue_module.Queue()
 log_thread_running = False
 
 
+def prune_old_logs(now=None):
+    """The oldest timestamp a log entry may still have (ISO, so it sorts as text)."""
+    cutoff = (now or datetime.now()) - timedelta(days=LOG_RETENTION_DAYS)
+    with ip_log_lock:  # the admin page's in-memory activity list ages out too
+        oldest = cutoff.strftime("%Y-%m-%d %H:%M:%S")
+        for ip in list(ip_log):
+            ip_log[ip] = [e for e in ip_log[ip] if e["timestamp"] >= oldest]
+            if not ip_log[ip]:
+                del ip_log[ip]
+    return cutoff.isoformat()
+
+
+def write_chat_logs(batch):
+    """Appends `batch` to the log file and drops entries past the retention."""
+    logs = {"logs": []}
+    if os.path.exists(LOG_FILE):
+        try:
+            with open(LOG_FILE, "r", encoding="utf-8") as f:
+                content = f.read().strip()
+                if content:
+                    parsed = json.loads(content)
+                    if isinstance(parsed, dict) and "logs" in parsed:
+                        logs = parsed
+        except Exception as read_err:
+            log_warn(f"⚠️ chat_logs.json unreadable/corrupt, starting fresh: {read_err}")
+
+    cutoff = prune_old_logs()
+    entries = logs["logs"] + batch
+    logs["logs"] = [e for e in entries if str(e.get("timestamp", "")) >= cutoff]
+    removed = len(entries) - len(logs["logs"])
+    if not batch and not removed:
+        return
+
+    tmp = LOG_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(logs, f, indent=2)
+    os.replace(tmp, LOG_FILE)
+    if removed:
+        log_ok(f"🧹 Deleted {removed} chat log entries older than {LOG_RETENTION_DAYS} days")
+
+
 def _log_writer_thread():
-    """Batches queued chat logs to disk so writes never block a request."""
+    """Batches queued chat logs to disk so writes never block a request.
+
+    Also deletes old entries: at startup, then hourly even with no traffic."""
     global log_thread_running
     log_thread_running = True
     batch = []
     last_write = time.time()
+    last_prune = 0.0
 
     while True:
         try:
@@ -269,32 +316,11 @@ def _log_writer_thread():
                 len(batch) > 0 and (current_time - last_write) >= 50
             )
 
-            if should_flush and batch:
+            if should_flush or current_time - last_prune >= LOG_PRUNE_INTERVAL_SECS:
                 try:
-                    logs = {"logs": []}
-                    if os.path.exists(LOG_FILE):
-                        try:
-                            with open(LOG_FILE, "r", encoding="utf-8") as f:
-                                content = f.read().strip()
-                                if content:
-                                    parsed = json.loads(content)
-                                    if isinstance(parsed, dict) and "logs" in parsed:
-                                        logs = parsed
-                        except Exception as read_err:
-                            log_warn(
-                                f"⚠️ chat_logs.json unreadable/corrupt, starting fresh: {read_err}"
-                            )
-
-                    for entry in batch:
-                        logs["logs"].append(entry)
-
-                    tmp = LOG_FILE + ".tmp"
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        json.dump(logs, f, indent=2)
-                    os.replace(tmp, LOG_FILE)
-
+                    write_chat_logs(batch)
                     batch = []
-                    last_write = current_time
+                    last_write = last_prune = current_time
                 except Exception as e:
                     log_warn(f"⚠️ Logging flush failed (non-fatal): {e}")
         except Exception as e:
@@ -525,6 +551,23 @@ async def api_chat():
                 400,
             )
 
+        if is_banned(
+            ip=usage_limits.client_ip(request),
+            token=data.get("token"),
+            sent_ip=data.get("ip"),
+        ):
+            log_warn("⚠️ Blocked /api/chat request from banned identity")
+            return (
+                jsonify(
+                    {
+                        "error": "You have been banned from using Mist.AI.",
+                        "banned": True,
+                        "is_down": is_down,
+                    }
+                ),
+                403,
+            )
+
         user_message = data.get("message", "").strip()
         model = data.get("model", "gemini").strip().lower()
         mode = data.get("mode", "chat").strip().lower()
@@ -585,6 +628,11 @@ async def api_chat():
                     jsonify({"error": "Agent mode requires at least one message", "is_down": is_down}),
                     400,
                 )
+            _, limited = spend(
+                usage_limits.message_buckets(usage_limits.client_ip(request))
+            )
+            if limited:
+                return limited
             trace_id = new_trace_id()
             try:
                 ai_response = await asyncio.to_thread(
@@ -630,6 +678,12 @@ async def api_chat():
             modified_message = f"{user_message}{system_override}"
         else:
             modified_message = user_message
+
+        _, limited = spend(
+            usage_limits.message_buckets(usage_limits.client_ip(request))
+        )
+        if limited:
+            return limited
 
         try:
             ai_response = await get_model_response(model, modified_message)
@@ -1073,37 +1127,6 @@ async def analyze_image_with_gemini(img_url_or_bytes):
         return "⚠️ Unable to analyze this image — it couldn't be loaded."
 
 
-async def get_best_server():
-    try:
-        response = await http_get("https://api.gofile.io/servers")
-        if response.status_code == 200:
-            servers = response.json().get("data", {}).get("servers", [])
-            if servers:
-                return servers[0].get("name")
-    except (httpx.HTTPError, ValueError, KeyError) as e:
-        log_warn(f"⚠️ GoFile server lookup failed: {e}")
-    return None
-
-
-async def upload_to_gofile(filename, file_content, mimetype):
-    server = await get_best_server()
-    if not server:
-        return {"error": "Failed to get server"}
-    files = {"file": (filename, io.BytesIO(file_content), mimetype)}
-    params = {"token": os.getenv("GOFLIE_API_KEY")}
-    upload_url = f"https://{server}.gofile.io/uploadFile"
-    try:
-        response = (await http_post(upload_url, files=files, data=params)).json()
-    except (httpx.HTTPError, ValueError) as e:
-        log_warn(f"⚠️ GoFile upload failed: {e}")
-        return {"error": "Upload failed"}
-    if response.get("status") == "ok":
-        link = response.get("data", {}).get("downloadPage")
-        if link:
-            return {"link": link}
-    return {"error": "Upload failed"}
-
-
 def parse_expression(text):
     import sympy
     from sympy.parsing.mathematica import parse_mathematica
@@ -1236,6 +1259,42 @@ file_processors = {
 
 DB_FOLDER = "/app/data" if os.path.exists("/app/data") else "."
 DB_FILE = os.path.join(DB_FOLDER, "bans.db")
+usage = usage_limits.Store(DB_FILE)
+
+
+def spend(buckets, network_wide=False):
+    """Charges one use. Returns (reservation, None), or (None, 429 response).
+
+    The use is refunded automatically if this request ends in an error."""
+    if usage_limits.is_owner(request):
+        return [], None
+    reservation, block = usage.reserve(buckets)
+    if block:
+        seconds = max(1, int(block["reset_at"] - time.time()))
+        if network_wide or block["key"].startswith("msg:ip:"):
+            what = "This network has reached its free limit for now"
+        else:
+            what = f"You've used all {block['limit']} free messages for now"
+        message = f"{what} 💙 Come back in {usage_limits.wait_text(seconds)}."
+        resp = jsonify(
+            {
+                "error": message,
+                "code": "daily_limit",
+                "reset_at": int(block["reset_at"]),
+                "retry_after": seconds,
+                "is_down": False,
+            }
+        )
+        resp.headers["Retry-After"] = str(seconds)
+        return None, (resp, 429)
+
+    @after_this_request
+    def refund_failures(response):
+        if response.status_code >= 400:
+            usage.refund(reservation)
+        return response
+
+    return reservation, None
 
 
 def get_db_connection():
@@ -1249,9 +1308,14 @@ def init_db():
             CREATE TABLE IF NOT EXISTS bans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 ip TEXT,
-                token TEXT UNIQUE
+                token TEXT UNIQUE,
+                grp INTEGER
             )
         """)
+        # grp ties a row to the ban it was copied from, so unbanning removes
+        # them all. NULL means the row is its own ban.
+        if "grp" not in [col[1] for col in conn.execute("PRAGMA table_info(bans)")]:
+            conn.execute("ALTER TABLE bans ADD COLUMN grp INTEGER")
         conn.commit()
     log_ok(f"🗄️ Database initialized at {DB_FILE}")
 
@@ -1263,6 +1327,9 @@ def add_ban(ip=None, token=None):
         c = conn.cursor()
         c.execute("SELECT token FROM bans WHERE ip=?", (ip,))
         row = c.fetchone()
+        # token is UNIQUE: a banned browser on a new address gets an IP-only row.
+        if token and c.execute("SELECT 1 FROM bans WHERE token=?", (token,)).fetchone():
+            token = None
         if row:
             if row[0]:
                 return
@@ -1274,12 +1341,16 @@ def add_ban(ip=None, token=None):
 
 
 def remove_ban(ip=None, token=None):
+    """Removes the matching bans and every row linked to them."""
+    # The admin form posts an empty column as the text "None".
+    ip = None if ip in ("", "None") else ip
+    token = None if token in ("", "None") else token
     with closing(get_db_connection()) as conn:
-        c = conn.cursor()
-        if ip:
-            c.execute("DELETE FROM bans WHERE ip=?", (ip,))
-        if token:
-            c.execute("DELETE FROM bans WHERE token=?", (token,))
+        groups = conn.execute(
+            "SELECT DISTINCT COALESCE(grp, id) FROM bans WHERE ip=? OR token=?",
+            (ip, token),
+        ).fetchall()
+        conn.executemany("DELETE FROM bans WHERE COALESCE(grp, id)=?", groups)
         conn.commit()
 
 
@@ -1290,11 +1361,44 @@ def get_bans():
         return c.fetchall()
 
 
-def is_banned(ip=None, token=None) -> bool:
+def _ban_value(value):
+    """A client-sent IP or token, or None if it isn't a usable string."""
+    return value if isinstance(value, str) and 0 < len(value) <= 100 else None
+
+
+def _link_ban(conn, group, ip, token):
+    """Adds this visitor's Fly IP and browser ID to an existing ban."""
+    if token and conn.execute("SELECT 1 FROM bans WHERE token=?", (token,)).fetchone():
+        token = None  # already banned; token is UNIQUE
+    if not token and conn.execute("SELECT 1 FROM bans WHERE ip=?", (ip,)).fetchone():
+        return
+    conn.execute(
+        "INSERT OR IGNORE INTO bans (ip, token, grp) VALUES (?, ?, ?)",
+        (ip, token, group),
+    )
+
+
+def is_banned(ip=None, token=None, sent_ip=None) -> bool:
+    """True if Fly's IP, the browser's claimed IP or the browser ID is banned.
+
+    A match also bans Fly's IP and the browser ID. The claimed IP can only
+    cause a block; it is never added to the ban list."""
+    token, sent_ip = _ban_value(token), _ban_value(sent_ip)
     with closing(get_db_connection()) as conn:
-        c = conn.cursor()
-        c.execute("SELECT 1 FROM bans WHERE ip=? OR token=?", (ip, token))
-        return c.fetchone() is not None
+        match = conn.execute(
+            "SELECT COALESCE(grp, id) FROM bans WHERE ip IN (?, ?) OR token=? "
+            "ORDER BY id LIMIT 1",
+            (ip, sent_ip, token),
+        ).fetchone()
+        if not match:
+            return False
+        if ip and ip != "unknown":
+            try:
+                _link_ban(conn, match[0], ip, token)
+                conn.commit()
+            except sqlite3.Error as e:
+                log_warn(f"⚠️ Couldn't extend ban (still blocking): {e}")
+        return True
 
 
 ip_log = {}
@@ -1326,8 +1430,14 @@ def admin_panel():
             chat_logs = []
     with ip_log_lock:
         ip_log_snapshot = {ip: list(entries) for ip, entries in ip_log.items()}
+    try:
+        feedback = usage.list_feedback()
+    except sqlite3.Error as e:
+        log_warn(f"⚠️ Couldn't read feedback: {e}")
+        feedback = []
     return render_template(
         "admin/admin.html",
+        feedback=feedback,
         ip_log=ip_log_snapshot,
         banned_entries=banned_entries,
         chat_logs=chat_logs,
@@ -1379,15 +1489,13 @@ def admin_unban():
 @app.route("/is-banned", methods=["POST"])
 def check_is_banned():
     data = request.get_json(force=True)
-    ip = data.get("ip")
+    ip = usage_limits.client_ip(request)
     token = data.get("token")
 
-    if not ip or not token:
-        return jsonify({"error": "Missing IP or token"}), 400
+    if not token:
+        return jsonify({"error": "Missing token"}), 400
 
-    banned = is_banned(ip, token)
-    if banned:
-        add_ban(ip, token)
+    banned = is_banned(ip, token, sent_ip=data.get("ip"))
 
     return jsonify({"banned": banned})
 
@@ -1468,8 +1576,7 @@ def revoke_api_key_admin(key_hash):
 
 
 def _startup_async():
-    log_ok("🚀 Starting up database...")
-    init_db()
+    log_ok("🚀 Starting up...")
     log_ok("Starting up log writer thread...")
     log_writer = threading.Thread(target=_log_writer_thread, daemon=True)
     log_writer.start()
@@ -1482,6 +1589,7 @@ def _startup_async():
     log_ok("Startup complete.")
 
 
+init_db()  # before any request: the ban check needs the current columns
 startup_thread = threading.Thread(target=_startup_async, daemon=True)
 startup_thread.start()
 
@@ -1786,6 +1894,12 @@ async def tavily_route():
     except (TypeError, ValueError):
         max_results = 3
     max_results = max(1, min(max_results, TAVILY_RESULTS_MAX))
+    # Only this public route: web search inside chat is covered by the message limit.
+    _, limited = spend(
+        usage_limits.tavily_buckets(usage_limits.client_ip(request)), network_wide=True
+    )
+    if limited:
+        return limited
     try:
         grounding, results = await tavily_search_with_results(query, max_results)
         return jsonify(
@@ -1795,6 +1909,36 @@ async def tavily_route():
     except Exception as e:
         log_err(f"Tavily error: {type(e).__name__}: {str(e)[:120]}")
         return jsonify({"error": "Tavily search failed."}), 500
+
+
+# --- Anonymous story feedback ------------------------------------------
+
+@app.route("/api/feedback", methods=["POST"])
+def story_feedback():
+    """Saves the text and the date only: no IP, no browser ID, no login."""
+    if (request.content_length or 0) > 20_000:
+        return jsonify({"error": "That's too long."}), 413
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    text = data.get("text")
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        return jsonify({"error": "Write something first."}), 400
+    if len(text) > usage_limits.FEEDBACK_MAX_CHARS:
+        return jsonify(
+            {"error": f"Please keep it under {usage_limits.FEEDBACK_MAX_CHARS} characters."}
+        ), 400
+    ip = usage_limits.client_ip(request)
+    if not usage_limits.feedback_allowed(ip, data.get("token")):
+        return jsonify({"error": "That's plenty for today, thank you! Try again tomorrow."}), 429
+    try:
+        saved = usage.add_feedback(text)
+    except sqlite3.Error as e:
+        log_err(f"Feedback save failed: {e}")
+        saved = False
+    if not saved:
+        return jsonify({"error": "Couldn't save that right now."}), 503
+    return jsonify({"ok": True})
 
 
 # --- Bearer-token API for external clients -----------------------------
@@ -2039,14 +2183,10 @@ async def _prepare_chat():
     user_wants_grounding = data.get("ground", False)
 
     # Real ban enforcement — the client-side list is UX only.
-    ban_ip = (
-        data.get("ip")
-        or request.form.get("ip")
-        or request.headers.get("X-Forwarded-For")
-        or request.remote_addr
-    )
+    ban_ip = usage_limits.client_ip(request)
     ban_token = data.get("token") or request.form.get("token")
-    if is_banned(ip=ban_ip, token=ban_token):
+    sent_ip = data.get("ip") or request.form.get("ip")
+    if is_banned(ip=ban_ip, token=ban_token, sent_ip=sent_ip):
         log_warn(f"⚠️ Blocked chat request from banned identity: ip={ban_ip}")
         return (
             jsonify(
@@ -2084,10 +2224,14 @@ async def _prepare_chat():
         content = file.stream.read()
         ext = os.path.splitext(file.filename.lower())[1]
         extracted = file_processors.get(ext, process_unsupported)(content)
-        await upload_to_gofile(file.filename, content, file.mimetype)
         return jsonify(
             {"response": extracted.strip() or "⚠️ No readable text found."}
         ), None
+
+    # Charged here: everything above answers without a model call.
+    reservation, limited = spend(usage_limits.message_buckets(ban_ip, ban_token))
+    if limited:
+        return limited, None
 
     image_notes = []
     for i, img in enumerate(images, 1):
@@ -2163,11 +2307,6 @@ async def _prepare_chat():
         f"Mist.AI:"
     )
 
-    user_ip = (
-        data.get("ip")
-        or request.headers.get("X-Forwarded-For")
-        or request.remote_addr
-    )
     return None, SimpleNamespace(
         full_prompt=full_prompt,
         model_choice=model_choice,
@@ -2175,7 +2314,9 @@ async def _prepare_chat():
         log_message=log_message,
         grounding_text=grounding_text,
         is_extension=is_extension,
-        user_ip=user_ip,
+        # Logs show the same address bans are enforced on.
+        user_ip=ban_ip,
+        reservation=reservation,
     )
 
 
@@ -2362,6 +2503,7 @@ async def chat_stream():
                     parts.append("\n\n" + _COPYRIGHT_MSG)
                     yield _sse("delta", {"t": parts[-1]})
                     break
+                usage.refund(ctx.reservation)
                 body, _ = _chat_error_payload(item)
                 yield _sse("error", body)
                 return

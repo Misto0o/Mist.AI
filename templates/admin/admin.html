@@ -577,6 +577,21 @@
       </div>
     </div>
 
+    <!-- Story feedback. Keep {{ text }} auto-escaped: never add |safe. -->
+    <h2>💬 Story feedback ({{ feedback | length }})</h2>
+    <ul class="banned-list">
+      {% for day, text in feedback %}
+      <li>
+        <div class="entry-info" style="min-width:0; width:100%;">
+          <span class="token-label">{{ day }}</span>
+          <div style="white-space:pre-wrap; overflow-wrap:anywhere;">{{ text }}</div>
+        </div>
+      </li>
+      {% else %}
+      <p class="empty-state">No feedback yet.</p>
+      {% endfor %}
+    </ul>
+
     <!-- Ban Form -->
     <h2>🚫 Ban User</h2>
     <form action="{{ url_for('admin_ban') }}" method="POST">
