@@ -566,7 +566,7 @@
                 notice.id = "ban-contact-notice";
                 notice.style.color = "#ff5555";
                 notice.style.marginTop = "0.3rem";
-                notice.innerHTML = `Contact the <a href="mailto:misttwist@icloud.com" style="color:#ff9999; text-decoration:underline;">creator</a> to appeal.`;
+                notice.innerHTML = `Contact the <a href="mailto:cookkristian50@gmail.com" style="color:#ff9999; text-decoration:underline;">creator</a> to appeal.`;
                 inputBox.parentNode.insertBefore(notice, inputBox.nextSibling);
             }
         }
@@ -885,6 +885,7 @@
             }
             canSendMessage = true;
             refreshRegenerate();
+            refreshUsage();
         }
     }
 
@@ -1929,6 +1930,9 @@
         initToolsMenu();
         initMobileSendButton();
         initStoryPopup();
+        refreshUsage();
+        // Another tab, or the 24 hours ending, can change the number.
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshUsage(); });
         startCapabilitiesTicker();
         startDownModeChecker();
     });
@@ -2210,6 +2214,24 @@
         window.addEventListener("click", event => { if (event.target === settingsModal) settingsModal.style.display = "none"; });
     }
 
+    async function refreshUsage() {
+        const label = document.getElementById("usage-left");
+        if (!label) return;
+        try {
+            const response = await fetch(getBackendBase() + "/api/usage", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ token: getUserToken() }),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            label.textContent = `${data.left} of ${data.limit} messages left`;
+            label.hidden = false;
+        } catch {
+            label.hidden = true; // no number is better than a wrong one
+        }
+    }
+
     function initStoryPopup() {
         const popup = document.getElementById("story-popup");
         if (!STORY_POPUP_ENABLED || !popup?.showModal || localStorage.getItem(STORY_POPUP_KEY)) return;
@@ -2221,27 +2243,34 @@
         // "close" covers the X, Escape and a successful send.
         popup.addEventListener("close", () => localStorage.setItem(STORY_POPUP_KEY, "1"));
         document.getElementById("story-popup-close").addEventListener("click", () => popup.close());
+        document.getElementById("story-popup-done").addEventListener("click", () => popup.close());
 
         form.addEventListener("submit", async e => {
             e.preventDefault();
             if (!text.value.trim()) return;
             send.disabled = true;
-            status.textContent = "Sending...";
+            send.textContent = "Sending...";
+            status.hidden = true;
             try {
                 const response = await fetch(getBackendBase() + "/api/feedback", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     // The token only limits how often; it isn't saved with the text.
                     body: JSON.stringify({ text: text.value, token: getUserToken() }),
+                    signal: AbortSignal.timeout?.(60000),
                 });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) throw new Error(data.error || "Couldn't send that. Please try again.");
-                status.textContent = "Thank you! 💙";
-                setTimeout(() => popup.close(), 1500);
+                // Stays up until they close it, so it can't be missed.
+                form.hidden = true;
+                document.getElementById("story-popup-sent").hidden = false;
+                document.getElementById("story-popup-done").focus();
             } catch (error) {
-                status.textContent = error instanceof TypeError
-                    ? "Couldn't reach the server. Please try again."
-                    : error.message;
+                const unreachable = error instanceof TypeError || error.name === "TimeoutError";
+                const reason = unreachable ? "Couldn't reach the server." : error.message;
+                status.textContent = `❌ Not sent. ${reason} Your message is still here.`;
+                status.hidden = false;
+                send.textContent = "Try again";
                 send.disabled = false;
             }
         });

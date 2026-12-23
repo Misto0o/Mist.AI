@@ -49,7 +49,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css" />
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=22" />
+    <link rel="stylesheet" href="styles.css?v=23" />
     <link rel="stylesheet" href="themes.css?v=14" />
 
     <!-- Font Awesome Icons -->
@@ -251,6 +251,7 @@
         <p class="disclaimer-text">
             MistAI can make mistakes. Double-check important responses.
         </p>
+        <p class="disclaimer-text" id="usage-left" hidden></p>
         <h5 class="created-by">Created by <a href="https://builtbykristian.netlify.app" target="_blank">Kristian
                 Cook</a> · <a href="/privacy.html" target="_blank">Privacy</a></h5>
     </div>
@@ -300,9 +301,13 @@
             <textarea id="story-popup-text" maxlength="1000" rows="5" required
                 aria-label="Your feedback" placeholder="Tell me what you think..."></textarea>
             <p class="story-popup-note">Anonymous. Please don't include your name or contact info.</p>
-            <p class="story-popup-status" id="story-popup-status" role="status"></p>
+            <p class="story-popup-status" id="story-popup-status" role="alert" hidden></p>
             <button type="submit" id="story-popup-send" class="story-popup-send">Send feedback</button>
         </form>
+        <div id="story-popup-sent" class="story-popup-sent" role="status" hidden>
+            <p>✅ Feedback sent. Thank you!</p>
+            <button type="button" id="story-popup-done" class="story-popup-send">Done</button>
+        </div>
     </dialog>
 
     <div class="theme-container">
@@ -323,7 +328,7 @@
         </select>
     </div>
 
-    <script src="script.js?v=23" defer></script>
+    <script src="script.js?v=24" defer></script>
 </body>
 
 </html>

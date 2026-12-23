@@ -37,8 +37,15 @@ _TOKEN_RX = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 
 def client_ip(request) -> str:
-    """The address Fly's proxy saw. Never one the client put in the body."""
-    return request.headers.get("Fly-Client-IP") or request.remote_addr or "unknown"
+    """The address Fly's proxy saw. Never one the client put in the body.
+
+    Takes the LAST value: a client can send "Fly_Client_IP", which the web
+    server may merge into this header ahead of the one Fly adds."""
+    seen = request.headers.get("Fly-Client-IP", "").split(",")[-1].strip()
+    try:
+        return str(ipaddress.ip_address(seen))
+    except ValueError:
+        return request.remote_addr or "unknown"
 
 
 def _ip_group(ip: str) -> str:
@@ -153,6 +160,65 @@ class Store:
         except sqlite3.Error as e:
             log.warning(f"⚠️ Usage refund failed: {e}")
 
+    def _active(self, conn, now):
+        """{key: (window_start, count)} for windows still running."""
+        rows = conn.execute(
+            "SELECT key, window_start, count FROM usage WHERE window_start > ?",
+            (now - WINDOW_SECS,),
+        )
+        return {key: (start, count) for key, start, count in rows}
+
+    def remaining(self, buckets, now=None):
+        """What one more message would see, without charging anything."""
+        now = time.time() if now is None else now
+        with self._lock, closing(self._connect()) as conn:
+            active = self._active(conn, now)
+        left = [(limit - active.get(key, (0, 0))[1], key) for key, limit in buckets]
+        fewest, key = min(left)
+        start = active.get(key, (None, 0))[0]
+        return {
+            "limit": buckets[0][1],
+            "left": max(0, min(fewest, buckets[0][1])),
+            "reset_at": int(start + WINDOW_SECS) if start else None,
+        }
+
+    def summary(self, top=25, now=None):
+        """Usage in the running 24-hour windows, for the admin page."""
+        now = time.time() if now is None else now
+        with self._lock, closing(self._connect()) as conn:
+            active = self._active(conn, now)
+        kinds = {
+            "msg:browser:": ("Browser", DAILY_MESSAGE_LIMIT),
+            "msg:anon:": ("No browser ID", ANON_MESSAGE_LIMIT),
+            "msg:ip:": ("Network", IP_MESSAGE_LIMIT),
+            "tavily:": ("Web search API", TAVILY_DAILY_LIMIT),
+        }
+        rows = []
+        for key, (start, count) in active.items():
+            for prefix, (kind, limit) in kinds.items():
+                if key.startswith(prefix) and count > 0:
+                    who = key[len(prefix):]
+                    rows.append({
+                        "kind": kind,
+                        "who": who[:8] + "…" if kind == "Browser" else who,
+                        "used": count,
+                        "limit": limit,
+                        "resets_in": wait_text(start + WINDOW_SECS - now),
+                    })
+        rows.sort(key=lambda r: r["used"], reverse=True)
+        return {
+            # Every message is charged to its network, so this counts each once.
+            "messages": sum(r["used"] for r in rows if r["kind"] == "Network"),
+            "browsers": sum(r["kind"] == "Browser" for r in rows),
+            "searches": sum(r["used"] for r in rows if r["kind"] == "Web search API"),
+            "at_limit": sum(r["used"] >= r["limit"] for r in rows),
+            "rows": rows[:top],
+        }
+
+    def delete_feedback(self, feedback_id: int):
+        with self._lock, closing(self._connect()) as conn, conn:
+            conn.execute("DELETE FROM feedback WHERE id=?", (feedback_id,))
+
     def add_feedback(self, text: str) -> bool:
         """Stores only the text and the date. False when the table is full."""
         with self._lock, closing(self._connect()) as conn, conn:
@@ -168,7 +234,7 @@ class Store:
     def list_feedback(self):
         with self._lock, closing(self._connect()) as conn:
             return conn.execute(
-                "SELECT day, text FROM feedback ORDER BY id DESC"
+                "SELECT id, day, text FROM feedback ORDER BY id DESC"
             ).fetchall()
 
 

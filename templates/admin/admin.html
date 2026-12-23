@@ -577,15 +577,48 @@
       </div>
     </div>
 
+    <!-- Usage in the running 24-hour windows -->
+    <h2>📊 Usage (last 24 hours)</h2>
+    {% if usage %}
+    <p class="subtitle">{{ usage.messages }} messages · {{ usage.browsers }} browsers ·
+      {{ usage.searches }} web search API calls · {{ usage.at_limit }} at a limit.
+      Messages sent with your owner secret aren't counted.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Type</th><th>Who</th><th>Used</th><th>Resets in</th></tr>
+        </thead>
+        <tbody>
+          {% for row in usage.rows %}
+          <tr>
+            <td>{{ row.kind }}</td>
+            <td><code>{{ row.who }}</code></td>
+            <td style="white-space:nowrap;">{{ row.used }} / {{ row.limit }}</td>
+            <td style="white-space:nowrap;">{{ row.resets_in }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="empty-state">No usage yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty-state">Usage is unavailable.</p>
+    {% endif %}
+
     <!-- Story feedback. Keep {{ text }} auto-escaped: never add |safe. -->
     <h2>💬 Story feedback ({{ feedback | length }})</h2>
     <ul class="banned-list">
-      {% for day, text in feedback %}
+      {% for id, day, text in feedback %}
       <li>
         <div class="entry-info" style="min-width:0; width:100%;">
           <span class="token-label">{{ day }}</span>
           <div style="white-space:pre-wrap; overflow-wrap:anywhere;">{{ text }}</div>
         </div>
+        <form method="POST" action="{{ url_for('delete_feedback', feedback_id=id) }}"
+          onsubmit="return confirm('Delete this feedback? This cannot be undone.');">
+          <button type="submit" class="small secondary">Delete</button>
+        </form>
       </li>
       {% else %}
       <p class="empty-state">No feedback yet.</p>

@@ -1435,13 +1435,28 @@ def admin_panel():
     except sqlite3.Error as e:
         log_warn(f"⚠️ Couldn't read feedback: {e}")
         feedback = []
+    try:
+        usage_summary = usage.summary()
+    except sqlite3.Error as e:
+        log_warn(f"⚠️ Couldn't read usage: {e}")
+        usage_summary = None
     return render_template(
         "admin/admin.html",
+        usage=usage_summary,
         feedback=feedback,
         ip_log=ip_log_snapshot,
         banned_entries=banned_entries,
         chat_logs=chat_logs,
     )
+
+
+@app.route("/admin/feedback/<int:feedback_id>/delete", methods=["POST"])
+@login_required
+@csrf_protect
+def delete_feedback(feedback_id):
+    usage.delete_feedback(feedback_id)
+    flash("Feedback deleted.", "success")
+    return redirect(url_for("admin_panel"))
 
 
 @app.route("/admin/ban", methods=["POST"])
@@ -1909,6 +1924,19 @@ async def tavily_route():
     except Exception as e:
         log_err(f"Tavily error: {type(e).__name__}: {str(e)[:120]}")
         return jsonify({"error": "Tavily search failed."}), 500
+
+
+@app.route("/api/usage", methods=["POST"])
+def my_usage():
+    """Messages left, for the app's counter. The ID is in the body, not the URL."""
+    data = request.get_json(silent=True)
+    token = data.get("token") if isinstance(data, dict) else None
+    buckets = usage_limits.message_buckets(usage_limits.client_ip(request), token)
+    try:
+        return jsonify(usage.remaining(buckets))
+    except sqlite3.Error as e:
+        log_warn(f"⚠️ Couldn't read usage: {e}")
+        return jsonify({"error": "Usage unavailable"}), 503
 
 
 # --- Anonymous story feedback ------------------------------------------
