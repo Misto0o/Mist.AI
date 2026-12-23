@@ -118,6 +118,26 @@ MEMORY_NOTE_MAX_CHARS = 4_000
 
 # --- Logging ---------------------------------------------------------------
 
+_SECRET_VALUES = sorted(
+    {v.strip() for k, v in os.environ.items()
+     if k.upper().endswith(("_KEY", "_SECRET", "_TOKEN", "_PASSWORD")) and len(v.strip()) >= 8},
+    key=len, reverse=True,
+)
+# Also catches keys cut short by a log limit, and keys that aren't ours.
+_SECRET_RX = re.compile(
+    r"AIza[\w-]+|((?:api[_-]?key|api_token|appid)[\"']?\s*[=:]\s*[\"']?|\bBearer\s+)[^\s\"'&,}]+",
+    re.I,
+)
+
+
+def redact_keys(value) -> str:
+    """Text safe to log or show a visitor: provider errors and URLs can carry API keys."""
+    text = str(value)
+    for secret in _SECRET_VALUES:
+        text = text.replace(secret, "[key-removed]")
+    return _SECRET_RX.sub(lambda m: (m.group(1) or "") + "[key-removed]", text)
+
+
 class StreamToUTF8(logging.StreamHandler):
     """Forces UTF-8 output so emoji log tags never crash on Windows consoles."""
     def emit(self, record):
@@ -144,7 +164,7 @@ class LogFormatter(logging.Formatter):
 
     def format(self, record):
         color, tag = self.STYLES.get(record.levelname, ("\x1b[38;21m", "???"))
-        msg = record.getMessage()
+        msg = redact_keys(record.getMessage())
         return f"{color}[{tag}]{self.RESET} {msg}"
 
 
@@ -693,7 +713,7 @@ async def api_chat():
                 jsonify(
                     {
                         "error": "AI model failed to respond",
-                        "details": str(e),
+                        "details": redact_keys(e),
                         "is_down": is_down,
                     }
                 ),
@@ -720,7 +740,7 @@ async def api_chat():
 
     except Exception as e:
         log_err(f"API Error: {type(e).__name__}: {str(e)[:120]}")
-        return jsonify({"error": str(e), "is_down": is_down}), 500
+        return jsonify({"error": redact_keys(e), "is_down": is_down}), 500
 
 
 @app.route("/api/status", methods=["GET"])
@@ -1198,7 +1218,7 @@ async def time_news():
     try:
         return jsonify(await fetch_time_news_data())
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": redact_keys(e)}), 500
 
 
 # --- File extraction -----------------------------------------------------
@@ -1668,11 +1688,12 @@ _tavily_result_cache = TTLCache(ttl_seconds=600, max_entries=500)
 _compress_cache = TTLCache(ttl_seconds=3600, max_entries=200)
 
 
-def _summarize_chunk(chunk: str, question: str) -> str:
-    import google.generativeai as genai
+# Notes are ~250 words; the rest is headroom for thinking, which counts toward
+# the limit. Only tokens actually used are billed.
+PASTE_NOTE_MAX_TOKENS = 3072
 
-    ensure_gemini_configured()
-    model = genai.GenerativeModel(GEMINI_MODEL)
+
+def _summarize_chunk(chunk: str, question: str) -> str:
     prompt = (
         "Condense this pasted content into dense notes for another AI that will "
         "answer the user's question. Keep every fact, number, name, code identifier, "
@@ -1681,11 +1702,20 @@ def _summarize_chunk(chunk: str, question: str) -> str:
         f"User's question (for relevance): {question or '(none given)'}\n\n"
         f"CONTENT:\n{chunk}"
     )
-    resp = model.generate_content(
-        prompt,
-        generation_config=genai.types.GenerationConfig(temperature=0, max_output_tokens=800),
-    )
-    return (resp.text or "").strip()
+    contents = [{"role": "user", "parts": [{"text": prompt}]}]
+    for attempt in range(2):
+        try:
+            notes, finish = _gemini_low_thinking(
+                GEMINI_MODEL, contents, PASTE_NOTE_MAX_TOKENS, 30.0, "paste"
+            )
+            break
+        except (httpx.TransportError, httpx.HTTPStatusError) as e:
+            status = getattr(getattr(e, "response", None), "status_code", 503)
+            if attempt or status < 500:
+                raise
+    if not notes:
+        raise RuntimeError(f"no notes (finish={finish})")
+    return notes + (" …[notes cut short]" if finish == "MAX_TOKENS" else "")
 
 
 def compress_pasted(text: str, question: str) -> str:
@@ -2058,7 +2088,7 @@ async def api_v1_chat():
             )
             body = {
                 "success": False,
-                "error": fail.message or str(e),
+                "error": fail.message or redact_keys(e),
                 "code": fail.code,
                 "provider": model_choice,
                 "trace_id": trace_id,
@@ -2075,7 +2105,7 @@ async def api_v1_chat():
     except Exception as e:
         log_err(f"API error: {type(e).__name__}: {str(e)[:120]}")
         _safe_log_api_usage(api_key, model_choice, len(user_message), 0, 500)
-        return jsonify({"success": False, "error": str(e)}), 500
+        return jsonify({"success": False, "error": redact_keys(e)}), 500
 
     _safe_log_api_usage(
         api_key, model_choice, len(user_message), len(response_content), 200
@@ -2364,7 +2394,7 @@ def _chat_error_payload(e):
         set_down_mode(type(e).__name__)
         _, reason, ts = get_down_state()
         return {
-            "error": error_msg,
+            "error": redact_keys(error_msg),
             "is_down": True,
             "reason": reason,
             "timestamp": ts,
@@ -2912,9 +2942,9 @@ AGENT_MODEL_LABELS = {
 def _agent_timeout_secs() -> float:
     """Per-call provider deadline for agent mode; SDK retries are disabled."""
     try:
-        return max(1.0, float(os.getenv("AGENT_PROVIDER_TIMEOUT_SECS", "12")))
+        return max(1.0, float(os.getenv("AGENT_PROVIDER_TIMEOUT_SECS", "55")))
     except ValueError:
-        return 12.0
+        return 55.0
 
 
 def _clean_agent_messages(messages):
@@ -2969,30 +2999,54 @@ def get_cohere_agent_response(system_prompt, messages, max_tokens=1024):
     raise TimeoutError("cohere agent chain deadline exceeded")
 
 
-def get_gemini_agent_response(system_prompt, messages, max_tokens=1024):
-    import google.generativeai as genai
+def _gemini_low_thinking(model, contents, max_tokens, timeout, label, system=None):
+    """One Gemini call at "low" thinking, which our SDK version can't set.
 
-    ensure_gemini_configured()
-    cleaned_messages = _clean_agent_messages(messages)
-    model = genai.GenerativeModel(AGENT_GEMINI_MODEL, system_instruction=system_prompt)
-    history = []
-    for m in cleaned_messages[:-1]:
-        history.append({
-            "role": "user" if m["role"] == "user" else "model",
-            "parts": [m["content"]],
-        })
-    last = cleaned_messages[-1]["content"] if cleaned_messages else ""
-    chat_session = model.start_chat(history=history)
-    response = chat_session.send_message(
-        last,
-        generation_config=genai.types.GenerationConfig(
-            temperature=0,
-            max_output_tokens=max_tokens,
-        ),
-        # The SDK default retries 503s for up to 600s; fail fast instead.
-        request_options={"timeout": _agent_timeout_secs(), "retry": None},
+    Returns (text, finish_reason). Thinking tokens count toward max_tokens."""
+    payload = {
+        "contents": contents,
+        "generationConfig": {
+            "maxOutputTokens": max_tokens,
+            "thinkingConfig": {"thinkingLevel": "low"},
+        },
+    }
+    if system:
+        payload["systemInstruction"] = {"parts": [{"text": system}]}
+    response = _http.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY") or ""},
+        json=payload,
+        timeout=httpx.Timeout(timeout, connect=min(5.0, timeout)),
     )
-    return (response.text or "").strip()
+    response.raise_for_status()
+    data = response.json()
+    candidate = (data.get("candidates") or [{}])[0]
+    finish = candidate.get("finishReason")
+    usage = data.get("usageMetadata") or {}
+    # Counts only, never content: what a call costs and whether it was cut off.
+    log_warn(
+        f"{label} usage in={usage.get('promptTokenCount', 0)} "
+        f"cached={usage.get('cachedContentTokenCount', 0)} "
+        f"out={usage.get('candidatesTokenCount', 0)} "
+        f"thinking={usage.get('thoughtsTokenCount', 0)} finish={finish}"
+    )
+    parts = (candidate.get("content") or {}).get("parts") or []
+    return "".join(p.get("text", "") for p in parts if not p.get("thought")).strip(), finish
+
+
+# Room for a whole file in one JSON reply.
+AGENT_GEMINI_MAX_TOKENS = 8192
+
+
+def get_gemini_agent_response(system_prompt, messages, max_tokens=AGENT_GEMINI_MAX_TOKENS):
+    contents = [
+        {"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
+        for m in _clean_agent_messages(messages)
+    ]
+    text, _ = _gemini_low_thinking(
+        AGENT_GEMINI_MODEL, contents, max_tokens, _agent_timeout_secs(), "agent", system_prompt
+    )
+    return text
 
 
 def get_mistral_agent_response(system_prompt, messages, max_tokens=1024):
@@ -3117,7 +3171,7 @@ def _safe_provider_body(exc, user_texts):
     text = raw if isinstance(raw, str) else json.dumps(_scrub_echo(raw), default=str)
     for t in sorted({u for u in user_texts if isinstance(u, str) and len(u) >= 4}, key=len, reverse=True):
         text = text.replace(t, "[redacted]")
-    return text[:300]
+    return redact_keys(text)[:300]
 
 
 _AGENT_FAILURE_MESSAGES = {
@@ -3216,7 +3270,7 @@ async def get_weather_data(city) -> dict:
         }
     except Exception as e:
         log_err(f"❌ Weather API error: {type(e).__name__}: {e}")
-        return {"error": str(e)}
+        return {"error": redact_keys(e)}
 
 
 def get_random_prompt():
