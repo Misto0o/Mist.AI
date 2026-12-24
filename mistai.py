@@ -371,7 +371,7 @@ def safe_log_chat(user_ip, model_choice, message, response, grounded):
 #     trigger down mode even with zero live traffic.
 # Recovery is manual (/reset-down-test) — that's the point.
 
-IS_DOWN = False
+IS_DOWN = True
 DOWN_REASON = None
 DOWN_TIMESTAMP = None
 _down_lock = threading.Lock()
