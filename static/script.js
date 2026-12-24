@@ -323,6 +323,19 @@
         return messageElement;
     }
 
+    // The credit Currents' terms require under answers that use its headlines.
+    // It sits outside the reply text, so copying a reply doesn't include it.
+    function addNewsCredit(el) {
+        if (!el) return;
+        const link = document.createElement("a");
+        link.className = "news-credit";
+        link.href = "https://currentsapi.services/";
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = "Powered by Currents News API";
+        el.insertBefore(link, el.querySelector(".msg-actions"));
+    }
+
     // Actions under a bot reply. Regenerate joins this row next.
     function buildActionRow(text) {
         const row = document.createElement("div");
@@ -393,8 +406,7 @@
             hasCode ||
             hasMath
         ) {
-            renderMessage(message, containerClass);
-            return message;
+            return renderMessage(message, containerClass);
         }
 
         const tempEl = document.createElement("div");
@@ -416,8 +428,7 @@
         }
 
         messagesDiv.removeChild(tempEl);
-        renderMessage(message, containerClass);
-        return message;
+        return renderMessage(message, containerClass);
     }
 
     // App state — module-scoped, not global.
@@ -860,8 +871,9 @@
 
             const botText = data.response;
             removeThinkingBubble();
-            await typeBotMessage(botText);
-            saveReply(threadId, data.memory_note || userMessage, botText);
+            const botEl = await typeBotMessage(botText);
+            if (data.news) addNewsCredit(botEl);
+            saveReply(threadId, data.memory_note || userMessage, botText, data.news);
 
         } catch (error) {
             removeThinkingBubble();
@@ -890,11 +902,11 @@
     }
 
     // Saves a finished or stopped reply, unless its thread was deleted meanwhile.
-    function saveReply(threadId, userMemory, botText) {
+    function saveReply(threadId, userMemory, botText, news = false) {
         if (!loadState().threads.some(t => t.id === threadId)) return;
         updateMemory("user", userMemory, threadId);
         updateMemory("bot", botText, threadId);
-        addMessage(threadId, { text: botText, sender: "bot" });
+        addMessage(threadId, { text: botText, sender: "bot", ...(news && { news: true }) });
     }
 
     // The send button doubles as Stop while a reply is in flight.
@@ -1068,7 +1080,7 @@
     // partial text stays on screen with a notice and isn't saved; on Stop it's
     // treated as the finished reply and saved.
     async function streamReply(response, userMessage, threadId) {
-        let text = "", el = null, painting = false, finished = false, done = null, failure = null, stopped = false;
+        let text = "", el = null, painting = false, finished = false, done = null, failure = null, stopped = false, news = false;
 
         // Follow the bottom unless the user scrolls up; resume once they're
         // back at the bottom. Scroll events from our own writes are ignored.
@@ -1107,6 +1119,8 @@
                         painting = true;
                         requestAnimationFrame(paint);
                     }
+                } else if (ev.event === "news") {
+                    news = true;
                 } else if (ev.event === "done") {
                     done = JSON.parse(ev.data);
                     break;
@@ -1126,9 +1140,12 @@
         if (done || (stopped && text)) {
             const botText = done ? done.response : text;
             // Highlighting/KaTeX can change the height, so stick once more.
-            if (el) { if (renderMessage(botText, "bot-message", false, el)) stick(); }
-            else if (loadState().currentThread === threadId) renderMessage(botText, "bot-message");
-            saveReply(threadId, done?.memory_note || userMessage, botText);
+            let shown = null;
+            if (el) shown = renderMessage(botText, "bot-message", false, el);
+            else if (loadState().currentThread === threadId) shown = renderMessage(botText, "bot-message");
+            if (news) addNewsCredit(shown);
+            if (shown) stick();
+            saveReply(threadId, done?.memory_note || userMessage, botText, news);
             return;
         }
         if (stopped) return;   // stopped before the first chunk: nothing to show or save
@@ -1141,6 +1158,7 @@
         // Final (non-streaming) render of what arrived, so it gets highlighting
         // and a Copy that copies exactly the received text; notice sits above the row.
         if (el && renderMessage(text, "bot-message", false, el)) {
+            if (news) addNewsCredit(el);
             const note = document.createElement("div");
             note.className = "reply-notice";
             note.textContent = "⚠️ " + notice;
@@ -1906,7 +1924,11 @@
     }
 
     function renderStoredMessage(msg) {
-        if (msg.sender === "bot") return renderMessage(msg.text, "bot-message");
+        if (msg.sender === "bot") {
+            const el = renderMessage(msg.text, "bot-message");
+            if (msg.news) addNewsCredit(el);
+            return el;
+        }
         if (msg.file) return showMessageWithImage(msg.text, msg.file, msg.sender);
         const el = msg.pasted?.length || msg.images?.length
             ? renderUserTurn(msg.text || "", msg.pasted || [], msg.images || [])

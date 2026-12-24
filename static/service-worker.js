@@ -1,5 +1,5 @@
 // 🔥 Update this every deploy
-const VERSION = 'v18';
+const VERSION = 'v19';
 const CACHE_NAME = `mistai-cache-${VERSION}`;
 const ASSETS_TO_CACHE = [
   '/',

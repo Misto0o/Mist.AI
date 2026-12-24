@@ -2240,6 +2240,15 @@ body {
     right: 4px;
 }
 
+#chat-box .bot-message a.news-credit {
+    display: block;
+    width: fit-content;
+    margin-top: 8px;
+    font-size: 11px;
+    color: #a6a6a6 !important;
+    text-decoration: underline;
+}
+
 #chat-box .bot-message.streaming .msg-actions {
     visibility: hidden;   /* not clickable or focusable until the reply ends */
 }

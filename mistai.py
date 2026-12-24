@@ -1187,6 +1187,58 @@ _news_cache = {"articles": [], "next_fetch": 0.0}
 _news_lock = threading.Lock()
 
 
+# Put first when present; any other site that isn't a blog ranks after them.
+_NEWS_OUTLETS = (
+    "apnews.com", "reuters.com", "bbc.com", "bbc.co.uk", "npr.org", "pbs.org",
+    "nytimes.com", "washingtonpost.com", "wsj.com", "theguardian.com", "cnn.com",
+    "nbcnews.com", "cbsnews.com", "abcnews.go.com", "usatoday.com", "axios.com",
+    "politico.com", "bloomberg.com", "cnbc.com", "aljazeera.com", "latimes.com",
+    "time.com", "thehill.com", "foxnews.com", "espn.com", "theverge.com",
+    "arstechnica.com", "techcrunch.com",
+)
+# Blogs, forums and self-publishing sites: never used as headlines.
+_BLOG_SITES = (
+    "dev.to", "medium.com", "substack.com", "wordpress.com", "blogspot.com",
+    "hashnode.com", "hashnode.dev", "tumblr.com", "hackernoon.com", "reddit.com",
+    "quora.com", "github.com", "github.io", "stackoverflow.com", "youtube.com",
+    "news.ycombinator.com",
+)
+
+
+def _on_site(host: str, sites) -> bool:
+    return any(host == site or host.endswith("." + site) for site in sites)
+
+
+def _pick_articles(items) -> list:
+    """Up to 3 usable articles, known news outlets first, no blogs."""
+    articles = []
+    for item in items:
+        url = str(item.get("url") or "")
+        if not item.get("title") or not url.startswith(("https://", "http://")):
+            continue
+        parts = urlparse(url)
+        host = (parts.hostname or "").removeprefix("www.")
+        if _on_site(host, _BLOG_SITES) or host.startswith("blog.") or "/blog/" in parts.path:
+            continue
+        articles.append(
+            {"title": " ".join(str(item["title"]).split()), "url": url, "source": host}
+        )
+    articles.sort(key=lambda a: not _on_site(a["source"], _NEWS_OUTLETS))  # stable
+    return articles[:3]
+
+
+def is_news_answer(articles, reply: str) -> bool:
+    """True if the reply uses one of these headlines: its link, or most of its words."""
+    words = set(re.findall(r"\w{4,}", reply.lower()))
+    for article in articles:
+        title = set(re.findall(r"\w{4,}", article["title"].lower()))
+        if article["url"] in reply or (
+            len(title) >= 4 and len(title & words) >= 0.6 * len(title)
+        ):
+            return True
+    return False
+
+
 def _seconds_until_quota_reset(response) -> float:
     """Retry-After if Currents sent one, else until 00:00 UTC, when quotas reset."""
     try:
@@ -1209,7 +1261,8 @@ def get_news() -> list:
                 raise RuntimeError("CURRENTS_API_KEY is not set")
             response = _http.get(
                 "https://api.currentsapi.services/v1/latest-news",
-                params={"language": "en", "country": "US", "page_size": 3},
+                # type 1 = news. 20 is the free plan's maximum, to filter from.
+                params={"language": "en", "country": "US", "type": 1, "page_size": 20},
                 headers={"Authorization": f"Bearer {api_key}"},
                 timeout=5.0,
             )
@@ -1218,16 +1271,7 @@ def get_news() -> list:
                 log_warn(f"News limit reached, not asking again for {int(wait)}s")
             else:
                 response.raise_for_status()
-                for item in response.json()["news"][:3]:
-                    url = str(item.get("url") or "")
-                    if item.get("title") and url.startswith(("https://", "http://")):
-                        articles.append(
-                            {
-                                "title": " ".join(str(item["title"]).split()),
-                                "url": url,
-                                "source": urlparse(url).netloc.removeprefix("www."),
-                            }
-                        )
+                articles = _pick_articles(response.json()["news"])
         except Exception as e:
             log_warn(f"News unavailable: {type(e).__name__}: {str(e)[:100]}")
 
@@ -2426,13 +2470,15 @@ async def _prepare_chat():
     tn = await fetch_time_news_data()
     current_date = tn["time"]["date"]
     current_time_str = tn["time"]["time"]
-    headlines = "\n".join(f"- {a['title']} ({a['url']})" for a in tn["news"])
+    # Extensions can't show the Currents credit, so they don't get its headlines.
+    news = [] if is_extension else tn["news"]
+    headlines = "\n".join(f"- {a['title']} ({a['url']})" for a in news)
     time_news_ctx = f"Today is {current_date}, current time is {current_time_str}."
     if headlines:
         time_news_ctx += (
             f"\nRecent headlines:\n{headlines}\n"
             "If you mention any of these headlines, link the article with a Markdown "
-            f"link and add the credit [{NEWS_CREDIT['text']}]({NEWS_CREDIT['url']})."
+            "link. Don't write a credit for the news service; the app adds it."
         )
 
     system_context = (
@@ -2464,6 +2510,7 @@ async def _prepare_chat():
         model_choice=model_choice,
         model_message=model_message,
         log_message=log_message,
+        news=news,
         grounding_text=grounding_text,
         is_extension=is_extension,
         # Logs show the same address bans are enforced on.
@@ -2548,6 +2595,7 @@ async def chat():
         return jsonify({
             "response": response_content,
             "memory_note": model_message[:MEMORY_NOTE_MAX_CHARS],
+            "news": is_news_answer(ctx.news, response_content),  # show the credit
         })
 
     except Exception as e:
@@ -2636,9 +2684,14 @@ async def chat_stream():
 
     def events():
         parts = [first]
+        credited = False
         try:
             yield _sse("delta", {"t": first})
             while True:
+                # Sent as soon as it applies, so stopped or cut-off replies get it too.
+                if not credited and is_news_answer(ctx.news, "".join(parts)):
+                    credited = True
+                    yield _sse("news", {})
                 try:
                     kind, item = q.get(timeout=STREAM_PING_SECS)
                 except queue_module.Empty:
