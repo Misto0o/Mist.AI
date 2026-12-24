@@ -577,6 +577,27 @@
       </div>
     </div>
 
+    <!-- Down mode. Keep the reason auto-escaped: never add |safe. -->
+    <h2>🛠️ Down mode</h2>
+    {% if is_down %}
+    <p>The site is <strong>DOWN</strong> since {{ down_since[:19] | replace("T", " ") }} (server time).
+      {% if manual_reason %}Visitors see: <span style="overflow-wrap:anywhere;">{{ manual_reason }}</span>
+      {% else %}It switched off automatically: {{ down_reason }}. Visitors see no reason.{% endif %}</p>
+    {% else %}
+    <p>The site is <strong>online</strong>.</p>
+    {% endif %}
+    <form action="{{ url_for('admin_down_mode') }}" method="POST">
+      <label for="downReason">Reason visitors will see</label>
+      <div class="form-row">
+        <input type="text" id="downReason" name="reason" maxlength="{{ down_reason_max }}"
+          value="{{ manual_reason or '' }}" placeholder="e.g. Switching providers, back in an hour" />
+        <button type="submit" name="action" value="on">{{ "Update reason" if manual_reason else "Turn on down mode" }}</button>
+        {% if is_down %}
+        <button type="submit" name="action" value="off" class="green">Bring site back online</button>
+        {% endif %}
+      </div>
+    </form>
+
     <!-- Usage in the running 24-hour windows -->
     <h2>📊 Usage (last 24 hours)</h2>
     {% if usage %}

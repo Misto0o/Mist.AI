@@ -308,6 +308,7 @@
         <section class="report" aria-live="polite">
             <h1 id="main-title">Checking Mist.AI…</h1>
             <p class="lede" id="main-subtitle">This only takes a second.</p>
+            <p class="lede" id="down-reason" style="margin-top:1rem; color:var(--mist); white-space:pre-wrap; overflow-wrap:anywhere;" hidden></p>
 
             <dl class="facts">
                 <div>
@@ -406,6 +407,7 @@
             checkBtn.textContent = 'Checking…';
 
             let state;
+            let reason = '';
             try {
                 const controller = new AbortController();
                 const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -413,12 +415,16 @@
                 clearTimeout(timer);
                 const data = await response.json();
                 state = data.is_down ? 'down' : 'online';
+                reason = data.is_down && data.reason ? data.reason : '';
             } catch (error) {
                 console.error('Status check failed:', error);
                 state = 'unreachable';
             }
 
             setState(state);
+            const reasonEl = document.getElementById('down-reason');
+            reasonEl.textContent = reason;  // plain text: never innerHTML
+            reasonEl.hidden = !reason;
             lastCheckEl.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
             root.classList.remove('is-checking');
             checkBtn.disabled = false;

@@ -2,7 +2,7 @@
 Mist.AI backend — Flask server powering chat, admin, and the public/API routes.
 
 Talks to Gemini/Cohere/Mistral for chat, Tavily for search grounding, and
-OpenWeather/NewsAPI for context. Ships with a "down mode" kill switch: any
+OpenWeather/Currents API for context. Ships with a "down mode" kill switch: any
 critical error or failed health check takes the whole site offline until
 manually reset, so problems never hide silently.
 """
@@ -75,7 +75,6 @@ REQUIRED_ENV_VARS = [
     "GEMINI_API_KEY",
     "COHERE_API_KEY",
     "OPENWEATHER_API_KEY",
-    "THE_NEWS_API_KEY",
     "MISTRAL_API_KEY",
     "ADMIN_USERNAME",
     "ADMIN_PASSWORD",
@@ -369,9 +368,12 @@ def safe_log_chat(user_ip, model_choice, message, response, grounded):
 #     are excluded — see _is_critical_error).
 #  2. A background health monitor pinging key routes; repeated failures
 #     trigger down mode even with zero live traffic.
-# Recovery is manual (/reset-down-test) — that's the point.
+# Recovery is manual (the admin panel) — that's the point.
+# The admin can also switch it on by hand; only that manual switch is saved to
+# the database, so it survives restarts.
 
-IS_DOWN = True
+IS_DOWN = False  # automatic triggers only
+MANUAL_DOWN = None  # (reason, since) while the admin has the site switched off
 DOWN_REASON = None
 DOWN_TIMESTAMP = None
 _down_lock = threading.Lock()
@@ -412,7 +414,15 @@ def clear_down_mode():
 
 def get_down_state():
     with _down_lock:
+        if MANUAL_DOWN:
+            return (True, *MANUAL_DOWN)
         return IS_DOWN, DOWN_REASON, DOWN_TIMESTAMP
+
+
+def get_manual_down_reason():
+    """The admin's message for visitors. Automatic reasons aren't shown to them."""
+    with _down_lock:
+        return MANUAL_DOWN[0] if MANUAL_DOWN else None
 
 
 # Pings key routes on an interval; repeated failures trigger down mode.
@@ -502,6 +512,10 @@ def before_request_down_mode():
         "api_v1_chat",
     ]
     endpoint = request.endpoint or ""
+    # The admin pages (each checks the login itself) must always load, or the
+    # site couldn't be switched back on.
+    if request.path == "/admin" or request.path.startswith("/admin/"):
+        return None
     is_down, _, _ = get_down_state()
     if is_down and endpoint not in allowed_routes:
         if request.method == "OPTIONS":
@@ -819,6 +833,7 @@ def status():
         {
             "online": not is_down,
             "is_down": is_down,
+            "reason": get_manual_down_reason(),
             "message": (
                 "🟢 Mist.AI is operational"
                 if not is_down
@@ -1162,55 +1177,75 @@ def parse_expression(text):
 
 # --- Time/news context -----------------------------------------------------
 
-_time_news_cache = {"data": None, "timestamp": 0.0}
-_time_news_lock = threading.Lock()
-TIME_NEWS_TTL = 600
+# Currents terms: show this credit, and link to the publisher, wherever news appears.
+NEWS_CREDIT = {
+    "text": "Powered by Currents News API",
+    "url": "https://currentsapi.services/",
+}
+NEWS_TTL = 30 * 60  # successes AND failures wait this long before the next call
+_news_cache = {"articles": [], "next_fetch": 0.0}
+_news_lock = threading.Lock()
+
+
+def _seconds_until_quota_reset(response) -> float:
+    """Retry-After if Currents sent one, else until 00:00 UTC, when quotas reset."""
+    try:
+        return max(float(response.headers["Retry-After"]), NEWS_TTL)
+    except (KeyError, ValueError):
+        return 86400 - time.time() % 86400
+
+
+def get_news() -> list:
+    """Up to 3 top headlines, cached in memory. Never raises: no news is []."""
+    with _news_lock:  # held across the call so a burst of chats makes one request
+        now = time.time()
+        if now < _news_cache["next_fetch"]:
+            return _news_cache["articles"]
+
+        articles, wait = [], NEWS_TTL
+        api_key = os.getenv("CURRENTS_API_KEY")
+        try:
+            if not api_key:
+                raise RuntimeError("CURRENTS_API_KEY is not set")
+            response = _http.get(
+                "https://api.currentsapi.services/v1/latest-news",
+                params={"language": "en", "country": "US", "page_size": 3},
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=5.0,
+            )
+            if response.status_code == 429:
+                wait = _seconds_until_quota_reset(response)
+                log_warn(f"News limit reached, not asking again for {int(wait)}s")
+            else:
+                response.raise_for_status()
+                for item in response.json()["news"][:3]:
+                    url = str(item.get("url") or "")
+                    if item.get("title") and url.startswith(("https://", "http://")):
+                        articles.append(
+                            {
+                                "title": " ".join(str(item["title"]).split()),
+                                "url": url,
+                                "source": urlparse(url).netloc.removeprefix("www."),
+                            }
+                        )
+        except Exception as e:
+            log_warn(f"News unavailable: {type(e).__name__}: {str(e)[:100]}")
+
+        _news_cache.update(articles=articles, next_fetch=now + wait)
+        return articles
 
 
 async def fetch_time_news_data() -> dict:
-    """10-minute cached date/time + top headlines, injected into chat prompts."""
-    now_ts = time.time()
-    with _time_news_lock:
-        if (
-            _time_news_cache["data"] is not None
-            and (now_ts - _time_news_cache["timestamp"]) < TIME_NEWS_TTL
-        ):
-            return _time_news_cache["data"]
-
+    """Current date/time plus cached headlines, injected into chat prompts."""
     now = datetime.now(pytz.timezone("America/New_York"))
-    current_time = {
-        "date": now.strftime("%A, %B %d, %Y"),
-        "time": now.strftime("%I:%M %p %Z"),
+    return {
+        "time": {
+            "date": now.strftime("%A, %B %d, %Y"),
+            "time": now.strftime("%I:%M %p %Z"),
+        },
+        "news": await asyncio.to_thread(get_news),
+        "attribution": NEWS_CREDIT,
     }
-
-    news_api_key = os.getenv("THE_NEWS_API_KEY")
-    response = await http_get(
-        "https://api.thenewsapi.com/v1/news/top",
-        params={"api_token": news_api_key, "locale": "us", "limit": 3},
-    )
-    response.raise_for_status()
-    news_data = response.json()
-
-    articles = []
-    if "data" in news_data:
-        for article in news_data["data"]:
-            articles.append(
-                {
-                    "title": article.get("title"),
-                    "url": article.get("url"),
-                    "source": (
-                        article.get("source", {}).get("name")
-                        if isinstance(article.get("source"), dict)
-                        else article.get("source")
-                    ),
-                }
-            )
-
-    result = {"time": current_time, "news": articles}
-    with _time_news_lock:
-        _time_news_cache["data"] = result
-        _time_news_cache["timestamp"] = now_ts
-    return result
 
 
 @app.route("/time-news", methods=["GET"])
@@ -1336,8 +1371,35 @@ def init_db():
         # them all. NULL means the row is its own ban.
         if "grp" not in [col[1] for col in conn.execute("PRAGMA table_info(bans)")]:
             conn.execute("ALTER TABLE bans ADD COLUMN grp INTEGER")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS down_mode "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), reason TEXT, since TEXT)"
+        )
         conn.commit()
     log_ok(f"🗄️ Database initialized at {DB_FILE}")
+
+
+DOWN_REASON_MAX_CHARS = 300
+
+
+def load_manual_down():
+    global MANUAL_DOWN
+    with closing(get_db_connection()) as conn:
+        row = conn.execute("SELECT reason, since FROM down_mode").fetchone()
+    with _down_lock:
+        MANUAL_DOWN = tuple(row) if row else None
+
+
+def save_manual_down(reason):
+    """A reason switches the site off; None switches it back on."""
+    since = datetime.now().isoformat()
+    with closing(get_db_connection()) as conn:
+        if reason:
+            conn.execute("INSERT OR REPLACE INTO down_mode VALUES (1, ?, ?)", (reason, since))
+        else:
+            conn.execute("DELETE FROM down_mode")
+        conn.commit()
+    load_manual_down()
 
 
 def add_ban(ip=None, token=None):
@@ -1460,14 +1522,50 @@ def admin_panel():
     except sqlite3.Error as e:
         log_warn(f"⚠️ Couldn't read usage: {e}")
         usage_summary = None
+    is_down, down_reason, down_since = get_down_state()
     return render_template(
         "admin/admin.html",
+        is_down=is_down,
+        down_reason=down_reason,
+        down_since=down_since,
+        manual_reason=get_manual_down_reason(),
+        down_reason_max=DOWN_REASON_MAX_CHARS,
         usage=usage_summary,
         feedback=feedback,
         ip_log=ip_log_snapshot,
         banned_entries=banned_entries,
         chat_logs=chat_logs,
     )
+
+
+@app.route("/admin/down-mode", methods=["GET", "POST"])
+@login_required
+@csrf_protect
+def admin_down_mode():
+    # GET is where a login-expired form submit lands after logging in again.
+    if request.method == "GET":
+        return redirect(url_for("admin_panel"))
+
+    action = request.form.get("action")
+    reason = (request.form.get("reason") or "").strip()[:DOWN_REASON_MAX_CHARS]
+    if action not in ("on", "off") or (action == "on" and not reason):
+        flash("Type a reason for visitors first.", "error")
+        return redirect(url_for("admin_panel"))
+
+    try:
+        save_manual_down(reason if action == "on" else None)
+    except sqlite3.Error as e:
+        log_err(f"Couldn't save down mode: {e}")
+        flash("Couldn't save that, nothing changed. Try again.", "error")
+        return redirect(url_for("admin_panel"))
+
+    if action == "off":
+        clear_down_mode()  # also clears an automatic shutdown
+        flash("The site is back online.", "success")
+    else:
+        flash("Down mode is on.", "success")
+    log_ok(f"Admin turned down mode {action}")
+    return redirect(url_for("admin_panel"))
 
 
 @app.route("/admin/feedback/<int:feedback_id>/delete", methods=["POST"])
@@ -1625,6 +1723,7 @@ def _startup_async():
 
 
 init_db()  # before any request: the ban check needs the current columns
+load_manual_down()
 startup_thread = threading.Thread(target=_startup_async, daemon=True)
 startup_thread.start()
 
@@ -2324,22 +2423,17 @@ async def _prepare_chat():
 
     context_text = trim_context(chat_context)
 
-    tn = {"time": {}, "news": []}
-    for attempt in range(3):
-        try:
-            tn = await fetch_time_news_data()
-            break
-        except Exception as e:
-            log_warn(f"⚠️ time_news attempt {attempt + 1} failed: {e}")
-
-    current_date = tn.get("time", {}).get("date", "Unknown Date")
-    current_time_str = tn.get("time", {}).get("time", "Unknown Time")
-    headlines = "; ".join(
-        [a["title"] for a in tn.get("news", []) if a.get("title")]
-    )
+    tn = await fetch_time_news_data()
+    current_date = tn["time"]["date"]
+    current_time_str = tn["time"]["time"]
+    headlines = "\n".join(f"- {a['title']} ({a['url']})" for a in tn["news"])
     time_news_ctx = f"Today is {current_date}, current time is {current_time_str}."
     if headlines:
-        time_news_ctx += f"\nRecent headlines: {headlines}"
+        time_news_ctx += (
+            f"\nRecent headlines:\n{headlines}\n"
+            "If you mention any of these headlines, link the article with a Markdown "
+            f"link and add the credit [{NEWS_CREDIT['text']}]({NEWS_CREDIT['url']})."
+        )
 
     system_context = (
         "\n".join(
