@@ -510,6 +510,10 @@ def before_request_down_mode():
         "api_chat",
         "api_status",
         "api_v1_chat",
+        # The phone link answers for itself; it isn't part of the website.
+        "phone_laptop_checkin",
+        "phone_laptop_release",
+        "phone_laptop_status",
     ]
     endpoint = request.endpoint or ""
     # The admin pages (each checks the login itself) must always load, or the
@@ -1750,6 +1754,152 @@ def revoke_api_key_admin(key_hash):
         log_err(f"Failed to revoke API key: {e}")
         return jsonify({"success": False, "error": "Failed to revoke key"}), 500
     return jsonify({"success": True, "message": "Key revoked"}), 200
+
+
+# --- Phone link: which laptop is connected --------------------------------
+# MistAI Desktop checks in here every few seconds; the phone app builds on it.
+# One laptop at a time: a second one is refused until the first disconnects or
+# has been silent for LAPTOP_LEASE_SECS.
+#
+# Each laptop has its own random 256-bit secret. The server only knows the
+# SHA-256 of each, from the MIST_LAPTOPS secret ("main:<hash>,other:<hash>").
+# Nothing else gets in: no API key, owner secret, admin login or no-key mode.
+# Not under /api/, which allows every origin.
+
+LAPTOP_LEASE_SECS = 30
+LAPTOP_BAD_LIMIT = 10  # wrong secrets per network before it is locked out...
+LAPTOP_BAD_WINDOW_SECS = 10 * 60  # ...for this long
+LAPTOP_BAD_MAX_NETWORKS = 5000  # keeps a flood from filling memory
+_LAPTOP_RX = re.compile(r"([a-z0-9-]{1,24}):([0-9a-f]{64})")
+_LAPTOP_SESSION_RX = re.compile(r"[0-9a-f]{32}")
+
+# In memory is enough: one gunicorn worker, and a restart just means the next
+# check-in takes the place again.
+_laptop_lock = threading.Lock()
+_laptop = None  # {"name", "session", "seen", "since"} of the connected laptop
+_laptop_bad = {}  # network -> times of wrong secrets
+
+
+def _registered_laptops() -> dict:
+    """{name: sha256 hex}. A malformed entry is skipped, never half-accepted."""
+    found = {}
+    for entry in os.getenv("MIST_LAPTOPS", "").split(","):
+        match = _LAPTOP_RX.fullmatch(entry.strip())
+        if match:
+            found[match[1]] = match[2]
+    return found
+
+
+def _phone_reply(body, status_code=200):
+    response = jsonify(body)
+    response.status_code = status_code
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def laptop_required(f):
+    """Passes the laptop's name to the route, or refuses."""
+    @wraps(f)
+    def wrapped(*args, **kwargs):
+        laptops = _registered_laptops()
+        if not laptops:
+            return _phone_reply({"error": "not_set_up"}, 503)
+        now = time.monotonic()
+        network = usage_limits._ip_group(usage_limits.client_ip(request))
+        with _laptop_lock:
+            recent = [t for t in _laptop_bad.get(network, ())
+                      if t > now - LAPTOP_BAD_WINDOW_SECS]
+            if len(recent) >= LAPTOP_BAD_LIMIT:
+                return _phone_reply({"error": "too_many_attempts"}, 429)
+
+        scheme, _, secret = request.headers.get("Authorization", "").partition(" ")
+        sent = hashlib.sha256(secret.strip().encode()).hexdigest()
+        name = None
+        if scheme == "Bearer" and secret.strip():
+            for known, digest in laptops.items():
+                if hmac.compare_digest(sent, digest):
+                    name = known
+        if name is None:
+            with _laptop_lock:
+                if network not in _laptop_bad and len(_laptop_bad) >= LAPTOP_BAD_MAX_NETWORKS:
+                    _laptop_bad.pop(next(iter(_laptop_bad)))
+                _laptop_bad[network] = [
+                    t for t in _laptop_bad.get(network, ())
+                    if t > now - LAPTOP_BAD_WINDOW_SECS
+                ] + [now]
+            log_warn("📱 Phone link: a wrong laptop secret was refused")
+            return _phone_reply({"error": "not_authorized"}, 401)
+        return f(name, *args, **kwargs)
+
+    return wrapped
+
+
+def _connected_laptop(now):
+    """The connected laptop, or None. Call with _laptop_lock held."""
+    if _laptop and now - _laptop["seen"] < LAPTOP_LEASE_SECS:
+        return _laptop
+    return None
+
+
+def _laptop_session():
+    """The run id a laptop sends (new each time Mist starts), or None."""
+    data = request.get_json(silent=True)
+    session_id = data.get("session") if isinstance(data, dict) else None
+    if isinstance(session_id, str) and _LAPTOP_SESSION_RX.fullmatch(session_id):
+        return session_id
+    return None
+
+
+@app.route("/phone/laptop/checkin", methods=["POST"])
+@laptop_required
+def phone_laptop_checkin(name):
+    global _laptop
+    session_id = _laptop_session()
+    if not session_id:
+        return _phone_reply({"error": "bad_session"}, 400)
+    with _laptop_lock:
+        now = time.monotonic()
+        held = _connected_laptop(now)
+        if held and (held["name"], held["session"]) != (name, session_id):
+            return _phone_reply({"error": "laptop_connected", "connected": held["name"]}, 409)
+        if held:
+            held["seen"] = now
+        else:
+            _laptop = {"name": name, "session": session_id, "seen": now, "since": now}
+    if not held:
+        log_ok("📱 Phone link: laptop connected")
+    return _phone_reply({"connected": name})
+
+
+@app.route("/phone/laptop/release", methods=["POST"])
+@laptop_required
+def phone_laptop_release(name):
+    """Mist is closing. Only the run that holds the place can free it."""
+    global _laptop
+    session_id = _laptop_session()
+    with _laptop_lock:
+        released = bool(
+            _laptop and (_laptop["name"], _laptop["session"]) == (name, session_id)
+        )
+        if released:
+            _laptop = None
+    if released:
+        log_ok("📱 Phone link: laptop disconnected")
+    return _phone_reply({"released": released})
+
+
+@app.route("/phone/laptop/status", methods=["GET"])
+@laptop_required
+def phone_laptop_status(name):
+    with _laptop_lock:
+        now = time.monotonic()
+        held = _connected_laptop(now)
+        body = {
+            "you": name,
+            "connected": held["name"] if held else None,
+            "connected_secs": int(now - held["since"]) if held else None,
+        }
+    return _phone_reply(body)
 
 
 def _startup_async():
