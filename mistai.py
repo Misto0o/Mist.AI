@@ -15,6 +15,7 @@ import json
 import time
 import base64
 import random
+import secrets
 import logging
 import asyncio
 import sqlite3
@@ -50,6 +51,13 @@ from werkzeug.exceptions import NotFound
 from dotenv import load_dotenv
 import httpx
 import pytz
+import webauthn
+from webauthn.helpers.structs import (
+    AuthenticatorSelectionCriteria,
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
 from google.oauth2 import id_token as google_id_token
 from google.auth.transport import requests as google_requests
 
@@ -514,6 +522,15 @@ def before_request_down_mode():
         "phone_laptop_checkin",
         "phone_laptop_release",
         "phone_laptop_status",
+        "phone_laptop_pair",
+        "phone_laptop_phones",
+        "phone_laptop_remove",
+        "phone_add_start",
+        "phone_add_finish",
+        "phone_login_start",
+        "phone_login_finish",
+        "phone_logout",
+        "phone_home",
     ]
     endpoint = request.endpoint or ""
     # The admin pages (each checks the login itself) must always load, or the
@@ -1902,6 +1919,400 @@ def phone_laptop_status(name):
     return _phone_reply(body)
 
 
+# --- Phone login: Face ID ---------------------------------------------------
+# The phone app is its own site (PHONE_ORIGIN). It signs in with a passkey: the
+# private key stays in the iPhone's keychain and only the public key is kept
+# here, so there is no password to steal or guess.
+#
+# A phone is added with a one-time code that only a registered laptop's own
+# secret can ask for (`python -m core.phone_link pair`): 5 tries, 5 minutes.
+# Removing a phone, also from the laptop, ends its sign-ins at once.
+#
+# Every phone route is closed to other sites: the Origin must match exactly.
+# API keys, the owner secret and the admin login are never looked at.
+
+PHONE_HOST = "phone.mistai.org"
+PHONE_ORIGIN = f"https://{PHONE_HOST}"
+PHONE_COOKIE = "__Host-mist_phone"
+PHONE_SIGN_IN_SECS = 12 * 60 * 60  # then Face ID again
+PHONE_CODE_SECS = 5 * 60
+PHONE_CODE_TRIES = 5
+PHONE_CHALLENGE_SECS = 5 * 60
+PHONE_CHALLENGES_PER_NETWORK = 10
+PHONE_MAX_CHALLENGES = 2000
+PHONE_BAD_LIMIT = 10  # wrong codes or sign-ins per network...
+PHONE_BAD_WINDOW_SECS = 10 * 60  # ...in this long
+PHONE_MAX_BODY = 64 * 1024
+
+# In memory, like the laptop's place: a restart only means a new code or
+# another tap on "Sign in".
+_phone_lock = threading.Lock()
+_phone_code = None  # {"id", "hash", "expires", "tries"}: one at a time
+_phone_challenges = {}  # ticket -> {"challenge", "kind", "code", "network", "expires"}
+_phone_bad = {}  # network -> times of wrong codes and sign-ins
+
+
+def init_phone_db():
+    with closing(get_db_connection()) as conn:
+        # AUTOINCREMENT: a removed phone's number is never given to another.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS phones ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, credential_id BLOB UNIQUE NOT NULL, "
+            "public_key BLOB NOT NULL, sign_count INTEGER NOT NULL, "
+            "added REAL NOT NULL, last_sign_in REAL NOT NULL)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS phone_sign_ins ("
+            "token_hash TEXT PRIMARY KEY, phone_id INTEGER NOT NULL, expires REAL NOT NULL)"
+        )
+        conn.commit()
+
+
+def _phone_network():
+    return usage_limits._ip_group(usage_limits.client_ip(request))
+
+
+def _phone_locked_out(network):
+    """Call with _phone_lock held."""
+    since = time.monotonic() - PHONE_BAD_WINDOW_SECS
+    return sum(t > since for t in _phone_bad.get(network, ())) >= PHONE_BAD_LIMIT
+
+
+def _phone_count_bad(network):
+    """Call with _phone_lock held."""
+    now = time.monotonic()
+    if network not in _phone_bad and len(_phone_bad) >= LAPTOP_BAD_MAX_NETWORKS:
+        _phone_bad.pop(next(iter(_phone_bad)))
+    _phone_bad[network] = [
+        t for t in _phone_bad.get(network, ()) if t > now - PHONE_BAD_WINDOW_SECS
+    ] + [now]
+
+
+def _phone_new_challenge(kind, code_id=None):
+    """(ticket, challenge). Each can be answered once."""
+    network, now = _phone_network(), time.monotonic()
+    ticket, challenge = secrets.token_urlsafe(24), secrets.token_bytes(32)
+    with _phone_lock:
+        for old in [t for t, c in _phone_challenges.items() if c["expires"] <= now]:
+            del _phone_challenges[old]
+        # Oldest first; a flood from one network only pushes out its own.
+        mine = [t for t, c in _phone_challenges.items() if c["network"] == network]
+        for old in mine[: max(0, len(mine) - PHONE_CHALLENGES_PER_NETWORK + 1)]:
+            del _phone_challenges[old]
+        if len(_phone_challenges) >= PHONE_MAX_CHALLENGES:
+            _phone_challenges.pop(next(iter(_phone_challenges)))
+        _phone_challenges[ticket] = {
+            "challenge": challenge, "kind": kind, "code": code_id,
+            "network": network, "expires": now + PHONE_CHALLENGE_SECS,
+        }
+    return ticket, challenge
+
+
+def _phone_take_challenge(ticket, kind):
+    """The unanswered challenge of this ticket, or None. Uses it up."""
+    with _phone_lock:
+        found = _phone_challenges.pop(ticket, None) if isinstance(ticket, str) else None
+    if found and found["kind"] == kind and found["expires"] > time.monotonic():
+        return found
+    return None
+
+
+def _phone_json():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def phone_app_only(f):
+    """Answers the phone app's site and no other."""
+    @wraps(f)
+    def wrapped(*args, **kwargs):
+        if request.headers.get("Origin") != PHONE_ORIGIN:
+            return _phone_reply({"error": "not_allowed"}, 403)
+        request.max_content_length = PHONE_MAX_BODY
+        if request.method == "OPTIONS":
+            response = _phone_reply({})
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            response.headers["Access-Control-Max-Age"] = "600"
+        elif (request.content_length or 0) > PHONE_MAX_BODY:
+            response = _phone_reply({"error": "too_large"}, 413)
+        else:
+            response = f(*args, **kwargs)
+        response.headers["Access-Control-Allow-Origin"] = PHONE_ORIGIN
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Vary"] = "Origin"
+        return response
+
+    return wrapped
+
+
+def _phone_guarded(f):
+    """Refuses a network that got too many codes or sign-ins wrong."""
+    @wraps(f)
+    def wrapped(*args, **kwargs):
+        with _phone_lock:
+            locked = _phone_locked_out(_phone_network())
+        if locked:
+            return _phone_reply({"error": "too_many_attempts"}, 429)
+        return f(*args, **kwargs)
+
+    return wrapped
+
+
+def _phone_token_hash():
+    return hashlib.sha256(request.cookies.get(PHONE_COOKIE, "").encode()).hexdigest()
+
+
+def phone_required(f):
+    """Passes the signed-in phone's number to the route, or refuses."""
+    @wraps(f)
+    def wrapped(*args, **kwargs):
+        with closing(get_db_connection()) as conn:
+            row = conn.execute(
+                "SELECT phones.id FROM phone_sign_ins JOIN phones "
+                "ON phones.id = phone_sign_ins.phone_id "
+                "WHERE token_hash=? AND expires>?",
+                (_phone_token_hash(), time.time()),
+            ).fetchone()
+        if not row:
+            return _phone_reply({"error": "signed_out"}, 401)
+        return f(row[0], *args, **kwargs)
+
+    return wrapped
+
+
+def _phone_sign_in(conn, phone_id):
+    """Starts a sign-in inside the caller's transaction; returns the cookie value."""
+    token, now = secrets.token_urlsafe(32), time.time()
+    conn.execute("DELETE FROM phone_sign_ins WHERE expires<=?", (now,))
+    conn.execute(
+        "INSERT INTO phone_sign_ins VALUES (?, ?, ?)",
+        (hashlib.sha256(token.encode()).hexdigest(), phone_id, now + PHONE_SIGN_IN_SECS),
+    )
+    return token
+
+
+def _phone_signed_in_reply(token):
+    response = _phone_reply({"ok": True})
+    response.set_cookie(PHONE_COOKIE, token, max_age=PHONE_SIGN_IN_SECS,
+                        secure=True, httponly=True, samesite="Strict", path="/")
+    return response
+
+
+def _phone_refuse(what, e=None):
+    """One more wrong try for this network."""
+    with _phone_lock:
+        _phone_count_bad(_phone_network())
+    log_warn(f"📱 Phone login: {what} refused" + (f" ({type(e).__name__})" if e else ""))
+
+
+@app.route("/phone/laptop/pair", methods=["POST"])
+@laptop_required
+def phone_laptop_pair(name):
+    """A new one-time code. Any earlier one stops working."""
+    global _phone_code
+    code = f"{secrets.randbelow(10 ** 8):08d}"
+    with _phone_lock:
+        _phone_code = {
+            "id": secrets.token_hex(8),
+            "hash": hashlib.sha256(code.encode()).hexdigest(),
+            "expires": time.monotonic() + PHONE_CODE_SECS,
+            "tries": PHONE_CODE_TRIES,
+        }
+    log_ok("📱 Phone login: a one-time code was made")
+    return _phone_reply({"code": code, "seconds": PHONE_CODE_SECS, "tries": PHONE_CODE_TRIES})
+
+
+@app.route("/phone/laptop/phones", methods=["GET"])
+@laptop_required
+def phone_laptop_phones(name):
+    with closing(get_db_connection()) as conn:
+        rows = conn.execute("SELECT id, added, last_sign_in FROM phones ORDER BY id").fetchall()
+    return _phone_reply({"phones": [
+        {"id": r[0], "added": int(r[1]), "last_sign_in": int(r[2])} for r in rows
+    ]})
+
+
+@app.route("/phone/laptop/remove", methods=["POST"])
+@laptop_required
+def phone_laptop_remove(name):
+    phone_id = _phone_json().get("id")
+    if type(phone_id) is not int or not 0 < phone_id < 2 ** 31:
+        return _phone_reply({"error": "bad_id"}, 400)
+    with closing(get_db_connection()) as conn:
+        conn.execute("DELETE FROM phone_sign_ins WHERE phone_id=?", (phone_id,))
+        removed = conn.execute("DELETE FROM phones WHERE id=?", (phone_id,)).rowcount == 1
+        conn.commit()
+    if removed:
+        log_ok("📱 Phone login: a phone was removed")
+    return _phone_reply({"removed": removed})
+
+
+@app.route("/phone/add/start", methods=["POST", "OPTIONS"])
+@phone_app_only
+@_phone_guarded
+def phone_add_start():
+    global _phone_code
+    sent = _phone_json().get("code")
+    sent = hashlib.sha256(sent.encode()).hexdigest() if isinstance(sent, str) else ""
+    with _phone_lock:
+        live = _phone_code
+        if live and live["expires"] <= time.monotonic():
+            live = _phone_code = None
+        code_id = None
+        if live and hmac.compare_digest(sent, live["hash"]):
+            code_id = live["id"]
+        elif live:
+            live["tries"] -= 1
+            if live["tries"] <= 0:
+                _phone_code = None
+    if not code_id:
+        _phone_refuse("a wrong code")
+        return _phone_reply({"error": "wrong_code"}, 401)
+
+    with closing(get_db_connection()) as conn:
+        known = [r[0] for r in conn.execute("SELECT credential_id FROM phones")]
+    ticket, challenge = _phone_new_challenge("add", code_id)
+    options = webauthn.generate_registration_options(
+        rp_id=PHONE_HOST,
+        rp_name="MistAI",
+        user_name="MistAI",
+        # The same every time, so adding a removed phone again replaces its
+        # old passkey instead of leaving two.
+        user_id=hashlib.sha256(b"MistAI phone app owner").digest(),
+        challenge=challenge,
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.REQUIRED,
+            user_verification=UserVerificationRequirement.REQUIRED,
+        ),
+        exclude_credentials=[PublicKeyCredentialDescriptor(id=c) for c in known],
+    )
+    return _phone_reply({"ticket": ticket, "options": json.loads(webauthn.options_to_json(options))})
+
+
+@app.route("/phone/add/finish", methods=["POST", "OPTIONS"])
+@phone_app_only
+@_phone_guarded
+def phone_add_finish():
+    global _phone_code
+    data = _phone_json()
+    asked = _phone_take_challenge(data.get("ticket"), "add")
+    if not asked:
+        return _phone_reply({"error": "expired"}, 400)
+    try:
+        made = webauthn.verify_registration_response(
+            credential=data.get("credential"),
+            expected_challenge=asked["challenge"],
+            expected_rp_id=PHONE_HOST,
+            expected_origin=PHONE_ORIGIN,
+            require_user_verification=True,
+        )
+    except Exception as e:  # the library has many types, and the input is anyone's
+        _phone_refuse("a new passkey", e)
+        return _phone_reply({"error": "not_accepted"}, 401)
+    # The code is used up here, once: not by a cancelled Face ID, and not
+    # twice by two phones that both typed it.
+    with _phone_lock:
+        good = bool(_phone_code and _phone_code["id"] == asked["code"]
+                    and _phone_code["expires"] > time.monotonic())
+        if good:
+            _phone_code = None
+    if not good:
+        return _phone_reply({"error": "expired"}, 400)
+    now = time.time()
+    with closing(get_db_connection()) as conn:
+        try:
+            phone_id = conn.execute(
+                "INSERT INTO phones (credential_id, public_key, sign_count, added, last_sign_in) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (made.credential_id, made.credential_public_key, made.sign_count, now, now),
+            ).lastrowid
+        except sqlite3.IntegrityError:
+            return _phone_reply({"error": "not_accepted"}, 401)
+        token = _phone_sign_in(conn, phone_id)
+        conn.commit()
+    log_ok("📱 Phone login: a phone was added")
+    return _phone_signed_in_reply(token)
+
+
+@app.route("/phone/login/start", methods=["POST", "OPTIONS"])
+@phone_app_only
+@_phone_guarded
+def phone_login_start():
+    # No list of known passkeys: that would tell a stranger what is registered.
+    ticket, challenge = _phone_new_challenge("login")
+    options = webauthn.generate_authentication_options(
+        rp_id=PHONE_HOST,
+        challenge=challenge,
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    return _phone_reply({"ticket": ticket, "options": json.loads(webauthn.options_to_json(options))})
+
+
+@app.route("/phone/login/finish", methods=["POST", "OPTIONS"])
+@phone_app_only
+@_phone_guarded
+def phone_login_finish():
+    data = _phone_json()
+    asked = _phone_take_challenge(data.get("ticket"), "login")
+    if not asked:
+        return _phone_reply({"error": "expired"}, 400)
+    credential = data.get("credential")
+    with closing(get_db_connection()) as conn:
+        try:
+            row = conn.execute(
+                "SELECT id, public_key, sign_count FROM phones WHERE credential_id=?",
+                (webauthn.base64url_to_bytes(credential["id"]),),
+            ).fetchone()
+            if not row:
+                _phone_refuse("an unknown passkey")
+                return _phone_reply({"error": "unknown_phone"}, 401)
+            seen = webauthn.verify_authentication_response(
+                credential=credential,
+                expected_challenge=asked["challenge"],
+                expected_rp_id=PHONE_HOST,
+                expected_origin=PHONE_ORIGIN,
+                credential_public_key=row[1],
+                credential_current_sign_count=row[2],
+                require_user_verification=True,
+            )
+        except Exception as e:
+            _phone_refuse("a sign-in", e)
+            return _phone_reply({"error": "not_accepted"}, 401)
+        # No row means it was removed a moment ago: no sign-in for it.
+        kept = conn.execute(
+            "UPDATE phones SET sign_count=?, last_sign_in=? WHERE id=?",
+            (seen.new_sign_count, time.time(), row[0]),
+        ).rowcount
+        if not kept:
+            return _phone_reply({"error": "unknown_phone"}, 401)
+        token = _phone_sign_in(conn, row[0])
+        conn.commit()
+    log_ok("📱 Phone login: signed in")
+    return _phone_signed_in_reply(token)
+
+
+@app.route("/phone/logout", methods=["POST", "OPTIONS"])
+@phone_app_only
+def phone_logout():
+    with closing(get_db_connection()) as conn:
+        conn.execute("DELETE FROM phone_sign_ins WHERE token_hash=?", (_phone_token_hash(),))
+        conn.commit()
+    response = _phone_reply({"ok": True})
+    response.delete_cookie(PHONE_COOKIE, secure=True, httponly=True, samesite="Strict", path="/")
+    return response
+
+
+@app.route("/phone/home", methods=["GET", "OPTIONS"])
+@phone_app_only
+@phone_required
+def phone_home(phone_id):
+    """What the app shows once signed in: which laptop is connected."""
+    with _laptop_lock:
+        held = _connected_laptop(time.monotonic())
+        return _phone_reply({"laptop": held["name"] if held else None})
+
+
 def _startup_async():
     log_ok("🚀 Starting up...")
     log_ok("Starting up log writer thread...")
@@ -1917,6 +2328,7 @@ def _startup_async():
 
 
 init_db()  # before any request: the ban check needs the current columns
+init_phone_db()
 load_manual_down()
 startup_thread = threading.Thread(target=_startup_async, daemon=True)
 startup_thread.start()
