@@ -531,6 +531,8 @@ def before_request_down_mode():
         "phone_login_finish",
         "phone_logout",
         "phone_home",
+        "phone_task",
+        "phone_stop",
     ]
     endpoint = request.endpoint or ""
     # The admin pages (each checks the login itself) must always load, or the
@@ -1793,7 +1795,7 @@ _LAPTOP_SESSION_RX = re.compile(r"[0-9a-f]{32}")
 # In memory is enough: one gunicorn worker, and a restart just means the next
 # check-in takes the place again.
 _laptop_lock = threading.Lock()
-_laptop = None  # {"name", "session", "seen", "since"} of the connected laptop
+_laptop = None  # {"name", "session", "seen", "since", "report"} of the connected laptop
 _laptop_bad = {}  # network -> times of wrong secrets
 
 
@@ -1867,6 +1869,82 @@ def _laptop_session():
     return None
 
 
+# --- Phone link: tasks -----------------------------------------------------
+# One task at a time. The phone leaves it here; the connected laptop picks it
+# up at its next check-in and reports back the same way. Only that run of Mist
+# can get it: a task never waits for a laptop, and never moves to another.
+#
+# The laptop remembers the ids it was given, so handing one out twice after a
+# lost reply can't run it twice. The text and the result stay in memory: not
+# in the database, not in the logs.
+
+TASK_MAX_CHARS = 2000
+TASK_DETAIL_MAX_CHARS = 4000
+TASK_START_SECS = 60  # not picked up by then: it won't run
+TASK_KEEP_SECS = 12 * 60 * 60  # how long a finished one is shown
+PHONE_OPEN_SECS = 30  # the app looked this recently: the laptop checks in faster
+_TASK_ENDS = ("done", "failed", "stopped")
+_TASK_REASON_RX = re.compile(r"[a-z_]{0,24}")
+
+# Both only with _laptop_lock held.
+_task = None  # {"id", "text", "phone", "session", "state", "reason", "detail", "stop", "at"}
+_phone_seen = float("-inf")
+
+
+def _task_active():
+    return bool(_task) and _task["state"] not in _TASK_ENDS
+
+
+def _task_end(state, reason="", detail=""):
+    _task.update(state=state, reason=reason, detail=detail, at=time.monotonic())
+
+
+def _laptop_report():
+    """What the laptop said about itself, checked; None if it can't run tasks."""
+    data = request.get_json(silent=True)
+    report = data.get("report") if isinstance(data, dict) else None
+    if not isinstance(report, dict):
+        return None
+    clean = {key: report.get(key) is True for key in ("locked", "busy", "paused")}
+    task = report.get("task")
+    if (
+        isinstance(task, dict)
+        and isinstance(task.get("id"), str)
+        and task.get("state") in ("working", *_TASK_ENDS)
+        and isinstance(task.get("reason"), str)
+        and _TASK_REASON_RX.fullmatch(task["reason"])
+        and isinstance(task.get("detail"), str)
+    ):
+        clean["task"] = {key: task[key] for key in ("id", "state", "reason")}
+        clean["task"]["detail"] = task["detail"][:TASK_DETAIL_MAX_CHARS]
+    return clean
+
+
+def _task_exchange(laptop, now):
+    """Takes in the laptop's news; returns what it should do next."""
+    told = (laptop["report"] or {}).get("task")
+    # "not_started" was only a guess: the laptop's own word replaces it.
+    if told and _task and told["id"] == _task["id"] and (
+        _task_active() or _task["reason"] == "not_started"
+    ):
+        if told["state"] == "working":
+            _task.update(state="working", reason="", detail="")
+        else:
+            _task_end(told["state"], told["reason"], told["detail"])
+    if _task_active():
+        if _task["session"] != laptop["session"]:
+            _task_end("failed", "mist_closed")
+        elif _task["state"] == "waiting" and now - _task["at"] > TASK_START_SECS:
+            _task_end("failed", "not_started")
+    answer = {"fast": _task_active() or now - _phone_seen < PHONE_OPEN_SECS}
+    if _task_active():
+        if _task["stop"]:
+            answer["stop"] = _task["id"]
+        elif _task["state"] == "waiting":
+            answer["task"] = {"id": _task["id"], "text": _task["text"]}
+    return answer
+
+
 @app.route("/phone/laptop/checkin", methods=["POST"])
 @laptop_required
 def phone_laptop_checkin(name):
@@ -1883,9 +1961,11 @@ def phone_laptop_checkin(name):
             held["seen"] = now
         else:
             _laptop = {"name": name, "session": session_id, "seen": now, "since": now}
+        _laptop["report"] = _laptop_report()
+        answer = {"connected": name, **_task_exchange(_laptop, now)}
     if not held:
         log_ok("📱 Phone link: laptop connected")
-    return _phone_reply({"connected": name})
+    return _phone_reply(answer)
 
 
 @app.route("/phone/laptop/release", methods=["POST"])
@@ -1900,6 +1980,8 @@ def phone_laptop_release(name):
         )
         if released:
             _laptop = None
+            if _task_active():
+                _task_end("failed", "mist_closed")
     if released:
         log_ok("📱 Phone link: laptop disconnected")
     return _phone_reply({"released": released})
@@ -2144,6 +2226,9 @@ def phone_laptop_remove(name):
         removed = conn.execute("DELETE FROM phones WHERE id=?", (phone_id,)).rowcount == 1
         conn.commit()
     if removed:
+        with _laptop_lock:  # a lost phone's task ends with it
+            if _task_active() and _task["phone"] == phone_id:
+                _task["stop"] = True
         log_ok("📱 Phone login: a phone was removed")
     return _phone_reply({"removed": removed})
 
@@ -2307,10 +2392,68 @@ def phone_logout():
 @phone_app_only
 @phone_required
 def phone_home(phone_id):
-    """What the app shows once signed in: which laptop is connected."""
+    """What the app shows once signed in: the laptop, and the last task."""
+    global _task, _phone_seen
     with _laptop_lock:
-        held = _connected_laptop(time.monotonic())
-        return _phone_reply({"laptop": held["name"] if held else None})
+        now = _phone_seen = time.monotonic()
+        held = _connected_laptop(now)
+        report = (held and held["report"]) or {}
+        if _task and not _task_active() and now - _task["at"] > TASK_KEEP_SECS:
+            _task = None
+        return _phone_reply({
+            "laptop": held["name"] if held else None,
+            "can_run": bool(report),
+            "locked": report.get("locked", False),
+            "busy": report.get("busy", False),
+            "paused": report.get("paused", False),
+            "task": {key: _task[key] for key in ("id", "text", "state", "reason", "detail", "stop")}
+            if _task else None,
+        })
+
+
+@app.route("/phone/task", methods=["POST", "OPTIONS"])
+@phone_app_only
+@phone_required
+def phone_task(phone_id):
+    global _task
+    text = _phone_json().get("text")
+    text = text.strip() if isinstance(text, str) else ""
+    if not text or len(text) > TASK_MAX_CHARS:
+        return _phone_reply({"error": "bad_task"}, 400)
+    with _laptop_lock:
+        now = time.monotonic()
+        held = _connected_laptop(now)
+        report = held and held["report"]
+        problem = (
+            "no_laptop" if not held
+            else "cant_run" if not report
+            else "task_running" if _task_active()
+            else "locked" if report["locked"]
+            else "busy" if report["busy"]
+            else None
+        )
+        if problem:
+            return _phone_reply({"error": problem}, 409)
+        _task = {
+            "id": secrets.token_hex(16), "text": text, "phone": phone_id,
+            "session": held["session"], "state": "waiting", "reason": "",
+            "detail": "", "stop": False, "at": now,
+        }
+    log_ok("📱 Phone link: a task was sent")
+    return _phone_reply({"ok": True})
+
+
+@app.route("/phone/stop", methods=["POST", "OPTIONS"])
+@phone_app_only
+@phone_required
+def phone_stop(phone_id):
+    """Names the task, so a late tap can't stop the next one."""
+    task_id = _phone_json().get("id")
+    with _laptop_lock:
+        found = _task_active() and _task["id"] == task_id
+        if found:
+            _task["stop"] = True
+    return _phone_reply({"ok": True} if found else {"error": "no_task"}, 200 if found else 409)
 
 
 def _startup_async():
