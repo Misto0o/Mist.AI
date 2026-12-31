@@ -6,6 +6,7 @@ import time
 from datetime import datetime
 from functools import wraps
 from flask import request, jsonify
+from postgrest.exceptions import APIError
 from supabase import create_client
 from dotenv import load_dotenv
 
@@ -28,22 +29,34 @@ def hash_api_key(api_key):
     return hashlib.sha256(api_key.encode()).hexdigest()
 
 
-# Fetches API key info from Supabase by key string
+def _find_key(column, value):
+    rows = (
+        supabase_client.table("api_keys")
+        .select("*")
+        .eq(column, value)
+        .limit(1)
+        .execute()
+        .data
+    )
+    return rows[0] if rows else None
+
+
+# Fetches API key info by the key's hash. Falls back to the readable key, so keys
+# without a hash yet (and a database without the new columns) keep working.
 def get_api_key_info(api_key: str):
     try:
-        res = (
-            supabase_client.table("api_keys")
-            .select("*")
-            .eq("api_key", api_key)
-            .single()
-            .execute()
-        )
+        row = _find_key("key_hash", hash_api_key(api_key))
+        if row:
+            return row
+    except Exception as e:
+        print("Key hash lookup failed, trying the old way:", type(e).__name__)
 
-        if not res.data:
-            return None
-
-        return res.data
-
+    try:
+        row = _find_key("api_key", api_key)
+        if row:
+            # Must stop appearing before the readable keys can ever be erased.
+            print(f"API key {row['id']} was matched the old way (no hash)")
+        return row
     except Exception:
         return None
 
@@ -177,7 +190,13 @@ def create_api_key(name: str, user_id=None):
         }
         if user_id is not None:
             row["user_id"] = user_id
-        supabase_client.table("api_keys").insert(row).execute()
+        hashed = {"key_hash": hash_api_key(api_key), "key_last4": api_key[-4:]}
+        try:
+            supabase_client.table("api_keys").insert({**row, **hashed}).execute()
+        except APIError as e:
+            if e.code != "PGRST204":  # "no such column": the SQL hasn't been run yet
+                raise
+            supabase_client.table("api_keys").insert(row).execute()
         return api_key, name
     except Exception as e:
         print("Create key error:", e)
