@@ -1,5 +1,5 @@
 // 🔥 Update this every deploy
-const VERSION = 'v19';
+const VERSION = 'v20';
 const CACHE_NAME = `mistai-cache-${VERSION}`;
 const ASSETS_TO_CACHE = [
   '/',
@@ -46,6 +46,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   if (!event.request.url.startsWith(self.location.origin)) return;
+  // Never keep a copy of who is signed in or of key details.
+  if (/^\/(account|api)\//.test(new URL(event.request.url).pathname)) return;
   event.respondWith(
     fetch(event.request)
       .then(async networkRes => {

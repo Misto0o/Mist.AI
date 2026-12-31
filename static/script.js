@@ -1946,6 +1946,7 @@
         initUploadsAndDnD();
         initServiceWorker();
         initSidebar();
+        initAccount();
         initModals();
         initSlashCommands();
         initKonami();
@@ -2234,6 +2235,36 @@
 
         if (closeSettingsBtn) closeSettingsBtn.onclick = () => { settingsModal.style.display = "none"; };
         window.addEventListener("click", event => { if (event.target === settingsModal) settingsModal.style.display = "none"; });
+    }
+
+    // Optional accounts. Any failure just leaves the "Sign in" link; chat never waits for this.
+    function showAccount(email) {
+        document.getElementById("account-sign-in").hidden = Boolean(email);
+        document.getElementById("account-signed-in").hidden = !email;
+        document.getElementById("account-email").textContent = email || "";
+    }
+
+    async function initAccount() {
+        const signOut = document.getElementById("account-sign-out");
+        if (!signOut) return;
+        signOut.addEventListener("click", async () => {
+            signOut.disabled = true;
+            try {
+                const response = await fetch("/account/sign-out", { method: "POST" });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                showAccount(null);
+            } catch (err) {
+                console.error("Log out failed:", err);
+                alert("You're still logged in. Check your connection, then try again.");
+            } finally {
+                signOut.disabled = false;
+            }
+        });
+        try {
+            const response = await fetch("/account/me");
+            const data = response.ok ? await response.json() : {};
+            if (data.signed_in) showAccount(data.email);
+        } catch { /* stay a guest */ }
     }
 
     async function refreshUsage() {

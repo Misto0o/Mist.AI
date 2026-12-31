@@ -37,6 +37,25 @@
   status = 200
   force = true
 
+  # Website accounts. Exact addresses only; /account/ itself is a normal page here.
+  [[redirects]]
+  from = "/account/me"
+  to = "https://mist-ai.fly.dev/account/me"
+  status = 200
+  force = true
+
+  [[redirects]]
+  from = "/account/sign-in"
+  to = "https://mist-ai.fly.dev/account/sign-in"
+  status = 200
+  force = true
+
+  [[redirects]]
+  from = "/account/sign-out"
+  to = "https://mist-ai.fly.dev/account/sign-out"
+  status = 200
+  force = true
+
   # Only the two API calls /auth and /dashboard make. Don't widen this to /api/*.
   [[redirects]]
   from = "/api/auth/google"

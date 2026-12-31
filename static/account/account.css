@@ -1,0 +1,166 @@
+@import url("https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap");
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: #202124;
+    color: #e8eaed;
+    font: 400 16px/1.55 'Google Sans', Roboto, sans-serif;
+}
+
+/* The same black bar and green line as the chat on phones. */
+header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 50px;
+    background: #000;
+    border-bottom: 2px solid #4dbf00;
+}
+
+header a {
+    padding: 10px 16px;
+    color: #fff;
+    font-size: 18px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+main {
+    width: 100%;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: clamp(32px, 9vh, 96px) 20px 32px;
+}
+
+h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.lead {
+    margin: 8px 0 24px;
+    color: #b4b8be;
+    overflow-wrap: anywhere;
+}
+
+/* Google's button is 44px tall; holding the space stops the page jumping. */
+#google-button {
+    min-height: 44px;
+    color-scheme: light;
+}
+
+.actions {
+    display: flex;
+    gap: 12px;
+}
+
+.actions > * {
+    flex: 1;
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #5f6368;
+    border-radius: 12px;
+    background: transparent;
+    color: #e8eaed;
+    font: inherit;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.actions > :hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.actions > .primary {
+    border-color: #4CAF50;
+    background: #4CAF50;
+    color: #111;
+}
+
+.actions > .primary:hover {
+    background: #5bc85f;
+}
+
+.actions > :disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+#message {
+    margin-top: 16px;
+    color: #b4b8be;
+}
+
+#message:empty {
+    display: none;
+}
+
+#message.error {
+    color: #ffb4ab;
+}
+
+.benefits {
+    margin-top: 40px;
+    padding-left: 18px;
+    border-left: 3px solid #4dbf00;
+}
+
+.benefits h2 {
+    margin-bottom: 10px;
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+.benefits ul {
+    list-style: none;
+}
+
+.benefits li {
+    position: relative;
+    margin-bottom: 6px;
+    padding-left: 26px;
+}
+
+.benefits li::before {
+    content: "✓";
+    position: absolute;
+    left: 0;
+    color: #6fd32a;
+    font-weight: 700;
+}
+
+.benefits p {
+    margin-top: 12px;
+    color: #b4b8be;
+    font-size: 0.93rem;
+}
+
+.small {
+    margin-top: 32px;
+    color: #a0a5ab;
+    font-size: 0.85rem;
+}
+
+.small a {
+    color: inherit;
+}
+
+:focus-visible {
+    outline: 2px solid #6fd32a;
+    outline-offset: 3px;
+}

@@ -78,6 +78,8 @@ from api_key_system import (
     supabase_client,
 )
 
+import accounts
+
 load_dotenv()
 
 import usage_limits  # noqa: E402 - reads its numbers from the environment
@@ -607,7 +609,7 @@ SITE_ORIGIN = "https://mistai.org"
 
 
 def sign_in_origin_only(f):
-    """csrf_protect for the Google sign-in only: also accepts mistai.org."""
+    """csrf_protect for Google sign-in and accounts only: also accepts mistai.org."""
     @wraps(f)
     def wrapped(*args, **kwargs):
         if request.headers.get("Origin") != SITE_ORIGIN and not _same_origin_ok():
@@ -820,22 +822,49 @@ def api_status():
     ), (200 if not is_down else 503)
 
 
-@app.route("/api/auth/google", methods=["POST"])
-@sign_in_origin_only
-def google_auth():
+# A new token looks "from the future" to a computer whose clock is slightly behind.
+GOOGLE_CLOCK_SKEW_SECS = 10
+
+
+def _google_refusal(error) -> str:
+    """Why Google's library refused a login, safe to log: some of its messages
+    contain the token, so only the ones known not to are repeated."""
+    text = str(error)
+    if text.startswith(("Token used too early", "Token expired", "Token has wrong audience")):
+        return text[:300]  # checked after the signature; holds only times or client IDs
+    if text.startswith("Could not verify token signature"):
+        return "the signature isn't Google's"
+    if text.startswith("Certificate for key id"):
+        return "it was signed with a key Google doesn't list"
+    return f"it isn't a readable Google token ({type(error).__name__})"
+
+
+def _google_login():
+    """(info, None) for a genuine Google login in the request, else (None, reply)."""
     credential = (request.get_json(silent=True) or {}).get("credential")
     if not credential:
-        return jsonify({"error": "Missing credential"}), 400
+        return None, (jsonify({"error": "Missing credential"}), 400)
 
     try:
         info = google_id_token.verify_oauth2_token(
-            credential, google_requests.Request(), GOOGLE_CLIENT_ID
+            credential, google_requests.Request(), GOOGLE_CLIENT_ID,
+            clock_skew_in_seconds=GOOGLE_CLOCK_SKEW_SECS,
         )
-    except ValueError:
-        return jsonify({"error": "Invalid Google token"}), 401
+    except ValueError as e:
+        log_warn(f"Google login refused: {_google_refusal(e)}")
+        return None, (jsonify({"error": "Invalid Google token"}), 401)
 
     if not info.get("email_verified"):
-        return jsonify({"error": "Google email not verified"}), 403
+        return None, (jsonify({"error": "Google email not verified"}), 403)
+    return info, None
+
+
+@app.route("/api/auth/google", methods=["POST"])
+@sign_in_origin_only
+def google_auth():
+    info, refused = _google_login()
+    if refused:
+        return refused
 
     try:
         user = (
@@ -868,6 +897,68 @@ def google_auth():
     except Exception as e:
         log_err(f"Google auth/key error: {type(e).__name__}: {str(e)[:120]}")
         return jsonify({"error": "Account setup failed"}), 500
+
+
+# --- Website accounts (optional) --------------------------------------------
+# Not under /api/, which answers every origin. Chat never depends on these.
+
+def _account_reply(body, status_code=200):
+    response = jsonify(body)
+    response.status_code = status_code
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _set_account_cookie(response, token, max_age):
+    response.set_cookie(accounts.COOKIE, token, max_age=max_age,
+                        secure=True, httponly=True, samesite="Lax", path="/")
+    return response
+
+
+@app.route("/account/")
+def account_page():
+    return app.send_static_file("account/index.html")
+
+
+@app.route("/account/me", methods=["GET"])
+def account_me():
+    try:
+        user = accounts.signed_in_user(request.cookies.get(accounts.COOKIE, ""))
+    except Exception as e:
+        log_err(f"Account check failed: {type(e).__name__}")
+        return _account_reply({"error": "Accounts unavailable"}, 503)
+    if not user:
+        return _account_reply({"signed_in": False})
+    return _account_reply({"signed_in": True, "email": user["email"]})
+
+
+@app.route("/account/sign-in", methods=["POST"])
+@sign_in_origin_only
+def account_sign_in():
+    try:
+        info, refused = _google_login()
+        if refused:
+            return refused
+        token = accounts.sign_in(
+            info["sub"], info["email"], request.cookies.get(accounts.COOKIE, "")
+        )
+    except Exception as e:
+        log_err(f"Account sign-in failed: {type(e).__name__}")
+        return _account_reply({"error": "Accounts unavailable"}, 503)
+    return _set_account_cookie(_account_reply({"ok": True}), token, accounts.SIGN_IN_SECS)
+
+
+@app.route("/account/sign-out", methods=["POST"])
+@sign_in_origin_only
+def account_sign_out():
+    token = request.cookies.get(accounts.COOKIE, "")
+    try:
+        if token:
+            accounts.sign_out(token)
+    except Exception as e:
+        # This browser is still logged out; the unused row expires by itself.
+        log_err(f"Account sign-out not saved: {type(e).__name__}")
+    return _set_account_cookie(_account_reply({"ok": True}), "", 0)
 
 
 @app.route("/status", methods=["GET"])

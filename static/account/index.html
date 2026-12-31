@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Your account - Mist.AI</title>
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/mistaifaviocn/favicon.ico" sizes="any" />
+    <link rel="icon" href="/mistaifaviocn/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="account.css?v=1" />
+</head>
+
+<body>
+    <header>
+        <a href="/">Mist.AI</a>
+    </header>
+
+    <main>
+        <!-- Signed out -->
+        <section id="signed-out" hidden>
+            <h1>Sign in to Mist.AI</h1>
+            <p class="lead">It's optional. Chat works the same without an account.</p>
+            <div id="google-button"></div>
+        </section>
+
+        <!-- Signed in -->
+        <section id="signed-in" hidden>
+            <h1>You're signed in</h1>
+            <p class="lead" id="email"></p>
+            <div class="actions">
+                <a class="primary" href="/">Go to chat</a>
+                <button type="button" id="sign-out">Log out</button>
+            </div>
+        </section>
+
+        <p id="message" role="status">Checking your account…</p>
+
+        <!-- Only list what already works. Add a line here when a stage goes live. -->
+        <section class="benefits">
+            <h2>What you get with an account</h2>
+            <ul>
+                <li>Stay signed in on this browser for 30 days</li>
+                <li>Log out whenever you want</li>
+            </ul>
+            <p>Your chats aren't saved to your account yet. They stay in this browser, signed in or not.</p>
+        </section>
+
+        <p class="small">Mist.AI saves your email address and Google account ID when you sign in.
+            <a href="/privacy.html">Privacy</a></p>
+    </main>
+
+    <script src="account.js?v=1"></script>
+</body>
+
+</html>

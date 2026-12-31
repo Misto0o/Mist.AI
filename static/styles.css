@@ -2705,3 +2705,185 @@ body {
     border: 0;
     cursor: pointer;
 }
+
+/* ========================== */
+/*  SIDEBAR: ACCOUNT          */
+/* ========================== */
+.sidebar-footer [hidden] {
+    display: none;
+}
+
+#account-email {
+    display: block;
+    padding: 4px 12px;
+    font-size: 13px;
+    color: #ddd;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ========================== */
+/*  PHONES: ROOM FOR THE CHAT */
+/* ========================== */
+/* .input-section is in front of some selectors because themes.css loads later
+   and sets the same properties. */
+@media (max-width: 768px), (max-height: 500px) {
+    .input-section {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        column-gap: 14px;
+        padding: 6px 10px 8px;
+        background: var(--primary-color);
+    }
+
+    .input-section .chat-input-container {
+        flex: 0 1 750px;
+        min-width: 100%;
+        margin: 0 0 env(safe-area-inset-bottom);
+        padding: 4px 6px;
+        border-radius: 22px;
+    }
+
+    #user-input {
+        height: 44px;
+        min-height: 44px;
+        max-height: 120px;
+        padding: 10px 10px 6px;
+    }
+
+    .input-actions-bar {
+        padding: 0 2px 2px;
+    }
+
+    .input-actions-bar :is(.icon-button, .slash-button, .send-btn) {
+        width: 40px;
+        height: 40px;
+        font-size: 16px;
+    }
+
+    .input-actions-bar .slash-button {
+        border-radius: 10px;
+    }
+
+    .input-section .disclaimer-text {
+        padding: 4px 0 0;
+    }
+
+    /* The message count and the credit line share one row. */
+    .input-section .disclaimer-text:not(#usage-left) {
+        flex-basis: 100%;
+    }
+
+    .input-section #usage-left,
+    .input-section .created-by {
+        margin: 0;
+        padding: 2px 0 0;
+        font-size: 11px;
+    }
+}
+
+/* The box grows with what you type, up to max-height. */
+@supports (field-sizing: content) {
+    @media (max-width: 768px), (max-height: 500px) {
+        #user-input {
+            field-sizing: content;
+            height: auto !important;
+        }
+    }
+}
+
+@media (max-width: 768px) {
+    #chat-box {
+        padding: 66px 14px 12px;
+    }
+
+    #chat-box .message.bot-message,
+    #chat-box .message.bot-message p,
+    #chat-box .message.user-message:not(:has(.image-container)),
+    #chat-box .message.user-message p,
+    #chat-box .user-message .user-text {
+        font-size: 16px;
+        line-height: 1.5;
+    }
+
+    /* List numbers sat on top of the reply's coloured line. */
+    #chat-box .bot-message :is(ol, ul) {
+        padding-left: 1.4em;
+    }
+
+    #chat-box .bot-message :is(h1, h2, h3) {
+        font-size: 18px;
+        line-height: 1.3;
+    }
+
+    .theme-container {
+        right: 8px !important;
+        z-index: 999 !important; /* under the open sidebar */
+    }
+
+    #theme-select {
+        max-width: 118px;
+    }
+
+    /* The closed sidebar is an invisible strip; it must not swallow taps. */
+    .sidebar:not(.expanded) {
+        pointer-events: none;
+    }
+
+    /* Same sidebar, but the chat list scrolls so the footer stays reachable. */
+    .sidebar.expanded .sidebar-content {
+        display: flex;
+        height: 100%;
+    }
+
+    .sidebar-footer .icon-button {
+        min-height: 40px;
+    }
+}
+
+/* Between phone and desktop widths the icon rail covered the message box. */
+@media (min-width: 769px) and (max-width: 930px) {
+    .input-section {
+        padding-left: 96px;
+    }
+}
+
+/* Phones held sideways. */
+@media (min-width: 769px) and (max-height: 500px) {
+    .input-section .disclaimer-text:not(#usage-left) {
+        flex-basis: auto;
+    }
+
+    .input-section .chat-input-container {
+        min-width: min(100%, 750px);
+    }
+
+    #chat-box {
+        width: auto;
+        margin-left: 190px;
+        margin-right: 40px;
+        padding-bottom: 8px;
+    }
+
+    .header .title {
+        font-size: 2rem;
+    }
+
+    .header .subtitle {
+        font-size: 1.2rem;
+    }
+
+    .welcome {
+        margin-bottom: 8rem;
+    }
+
+    /* Too short for a fixed header and footer: the whole menu scrolls. */
+    .sidebar.expanded .sidebar-content {
+        display: block;
+        height: 100%;
+        overflow-y: auto;
+    }
+}

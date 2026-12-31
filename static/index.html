@@ -49,7 +49,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/0.9.4/css/bulma.min.css" />
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=24" />
+    <link rel="stylesheet" href="styles.css?v=25" />
     <link rel="stylesheet" href="themes.css?v=14" />
 
     <!-- Font Awesome Icons -->
@@ -176,6 +176,15 @@
 
             <!-- Fixed footer: Settings -->
             <div class="sidebar-footer">
+                <a id="account-sign-in" class="icon-button" href="/account/">
+                    <i class="fa-solid fa-user"></i> Sign in
+                </a>
+                <div id="account-signed-in" hidden>
+                    <a id="account-email" href="/account/"></a>
+                    <button id="account-sign-out" class="icon-button">
+                        <i class="fa-solid fa-right-from-bracket"></i> Log out
+                    </button>
+                </div>
                 <button id="sidebar-settings-btn" class="icon-button" title="Settings" onclick="openSettingsModal()">
                     <i class="fa-solid fa-circle-info"></i> Mist.AI About
                 </button>
@@ -328,7 +337,7 @@
         </select>
     </div>
 
-    <script src="script.js?v=25" defer></script>
+    <script src="script.js?v=26" defer></script>
 </body>
 
 </html>
