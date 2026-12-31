@@ -51,7 +51,11 @@ from werkzeug.exceptions import NotFound
 from dotenv import load_dotenv
 import httpx
 import pytz
+import requests
 import webauthn
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from pywebpush import WebPushException, webpush
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
     PublicKeyCredentialDescriptor,
@@ -533,6 +537,11 @@ def before_request_down_mode():
         "phone_home",
         "phone_task",
         "phone_stop",
+        "phone_answer",
+        "phone_push_on",
+        "phone_push_off",
+        "phone_laptop_helper",
+        "phone_open",
     ]
     endpoint = request.endpoint or ""
     # The admin pages (each checks the login itself) must always load, or the
@@ -1886,8 +1895,21 @@ PHONE_OPEN_SECS = 30  # the app looked this recently: the laptop checks in faste
 _TASK_ENDS = ("done", "failed", "stopped")
 _TASK_REASON_RX = re.compile(r"[a-z_]{0,24}")
 
+# A question of the running task. The laptop owns it: it makes the id, keeps
+# the time, and takes only an answer to the question it has open. Here it is
+# shown to the phone that sent the task, and that phone's one answer is passed
+# on. A yes/no takes the exact words "yes" and "no" and nothing else.
+QUESTION_SECS = 10 * 60
+QUESTION_MAX_CHARS = 8000  # longer: the laptop doesn't ask, so it isn't done
+ANSWER_MAX_CHARS = 500
+_QUESTION_PARTS = ("question", "warning", "folder_label", "folder", "label", "detail")
+
 # Both only with _laptop_lock held.
-_task = None  # {"id", "text", "phone", "session", "state", "reason", "detail", "stop", "at"}
+# {"id", "text", "phone", "session", "state", "reason", "detail", "stop", "at",
+#  "question": None or _laptop_question() + {"until", "answered", "answer"},
+#  "looked": when its phone last asked, "told": what it was notified about,
+#  "seen": its phone has seen how it ended}
+_task = None
 _phone_seen = float("-inf")
 
 
@@ -1896,7 +1918,26 @@ def _task_active():
 
 
 def _task_end(state, reason="", detail=""):
-    _task.update(state=state, reason=reason, detail=detail, at=time.monotonic())
+    _task.update(state=state, reason=reason, detail=detail, at=time.monotonic(), question=None)
+
+
+def _laptop_question(sent):
+    """The laptop's open question, checked; None if any part of it is wrong
+    (an unanswered question is a no, so nothing is guessed here)."""
+    if (
+        not isinstance(sent, dict)
+        or not isinstance(sent.get("id"), str)
+        or not _LAPTOP_SESSION_RX.fullmatch(sent["id"])
+        or sent.get("kind") not in ("confirm", "text")
+        or type(sent.get("left")) is not int
+        or not all(isinstance(sent.get(part), str) for part in _QUESTION_PARTS)
+        or not sent["question"].strip()
+        or sum(len(sent[part]) for part in _QUESTION_PARTS) > QUESTION_MAX_CHARS
+    ):
+        return None
+    clean = {key: sent[key] for key in ("id", "kind", *_QUESTION_PARTS)}
+    clean["left"] = max(0, min(sent["left"], QUESTION_SECS))
+    return clean
 
 
 def _laptop_report():
@@ -1917,7 +1958,21 @@ def _laptop_report():
     ):
         clean["task"] = {key: task[key] for key in ("id", "state", "reason")}
         clean["task"]["detail"] = task["detail"][:TASK_DETAIL_MAX_CHARS]
+        if task["state"] == "working":
+            clean["question"] = _laptop_question(report.get("question"))
     return clean
+
+
+def _task_question(report, now):
+    """Keeps the question the laptop has open now, and drops one it closed."""
+    asked = report.get("question") if report.get("task", {}).get("id") == _task["id"] else None
+    known = _task["question"]
+    if not asked:
+        _task["question"] = None
+    elif not known or known["id"] != asked["id"]:
+        _task["question"] = {
+            **asked, "until": now + asked["left"], "answered": False, "answer": None,
+        }
 
 
 def _task_exchange(laptop, now):
@@ -1936,10 +1991,15 @@ def _task_exchange(laptop, now):
             _task_end("failed", "mist_closed")
         elif _task["state"] == "waiting" and now - _task["at"] > TASK_START_SECS:
             _task_end("failed", "not_started")
-    answer = {"fast": _task_active() or now - _phone_seen < PHONE_OPEN_SECS}
+    # "asks": this server can show a question; the laptop won't wait without it.
+    answer = {"fast": _task_active() or now - _phone_seen < PHONE_OPEN_SECS, "asks": True}
     if _task_active():
+        _task_question(laptop["report"] or {}, now)
+        question = _task["question"]
         if _task["stop"]:
             answer["stop"] = _task["id"]
+        elif question and question["answered"]:
+            answer["answer"] = {"id": question["id"], "value": question["answer"]}
         elif _task["state"] == "waiting":
             answer["task"] = {"id": _task["id"], "text": _task["text"]}
     return answer
@@ -1948,7 +2008,7 @@ def _task_exchange(laptop, now):
 @app.route("/phone/laptop/checkin", methods=["POST"])
 @laptop_required
 def phone_laptop_checkin(name):
-    global _laptop
+    global _laptop, _open
     session_id = _laptop_session()
     if not session_id:
         return _phone_reply({"error": "bad_session"}, 400)
@@ -1961,8 +2021,12 @@ def phone_laptop_checkin(name):
             held["seen"] = now
         else:
             _laptop = {"name": name, "session": session_id, "seen": now, "since": now}
+            _open = None  # Mist is open
         _laptop["report"] = _laptop_report()
         answer = {"connected": name, **_task_exchange(_laptop, now)}
+        push = _push_due(now)
+    if push:
+        _start_push(*push)
     if not held:
         log_ok("📱 Phone link: laptop connected")
     return _phone_reply(answer)
@@ -1973,7 +2037,7 @@ def phone_laptop_checkin(name):
 def phone_laptop_release(name):
     """Mist is closing. Only the run that holds the place can free it."""
     global _laptop
-    session_id = _laptop_session()
+    session_id, push = _laptop_session(), None
     with _laptop_lock:
         released = bool(
             _laptop and (_laptop["name"], _laptop["session"]) == (name, session_id)
@@ -1982,6 +2046,10 @@ def phone_laptop_release(name):
             _laptop = None
             if _task_active():
                 _task_end("failed", "mist_closed")
+            # No check-in comes after this one, so it can't wait for the phone.
+            push = _push_due(time.monotonic(), wait=0)
+    if push:
+        _start_push(*push)
     if released:
         log_ok("📱 Phone link: laptop disconnected")
     return _phone_reply({"released": released})
@@ -1999,6 +2067,154 @@ def phone_laptop_status(name):
             "connected_secs": int(now - held["since"]) if held else None,
         }
     return _phone_reply(body)
+
+
+# --- Phone link: opening Mist -----------------------------------------------
+# A small helper on the laptop asks here whether to open Mist while Mist is
+# closed. The answer is only ever "yes, now" with a new id: no program, path or
+# text goes to it, so there is nothing else it could be told to do. A tap is
+# for the helper that is there now and is never kept for later.
+
+OPENER_LEASE_SECS = 50  # it asks every 20 s, every 3 s while the app is open
+OPEN_GIVE_SECS = 45  # not fetched by then: it isn't opened later as a surprise
+OPEN_SHOW_SECS = 90  # not connected by then: it didn't work
+
+# Both only with _laptop_lock held.
+_opener = None  # {"name", "session", "seen"}
+_open = None  # {"id", "phone", "session", "at", "state"}: "opening", "running" or "failed"
+
+
+def _opener_state(now):
+    """What the app shows while no laptop is connected; None without a helper."""
+    if not _opener or now - _opener["seen"] >= OPENER_LEASE_SECS:
+        return None
+    if not _open or _open["session"] != _opener["session"]:
+        return "ready"
+    if _open["state"] == "opening" and now - _open["at"] >= OPEN_SHOW_SECS:
+        return "failed"
+    return _open["state"]
+
+
+@app.route("/phone/laptop/helper", methods=["POST"])
+@laptop_required
+def phone_laptop_helper(name):
+    global _opener
+    session_id = _laptop_session()
+    if not session_id:
+        return _phone_reply({"error": "bad_session"}, 400)
+    told = request.get_json(silent=True).get("opened")
+    with _laptop_lock:
+        now = time.monotonic()
+        if (_opener and now - _opener["seen"] < OPENER_LEASE_SECS
+                and (_opener["name"], _opener["session"]) != (name, session_id)):
+            return _phone_reply({"error": "laptop_connected"}, 409)
+        _opener = {"name": name, "session": session_id, "seen": now}
+        mine = _open if _open and _open["session"] == session_id else None
+        fetched = bool(mine and isinstance(told, dict) and told.get("id") == mine["id"])
+        if fetched and told.get("result") in ("running", "failed"):
+            mine["state"] = told["result"]
+        answer = {"fast": now - _phone_seen < PHONE_OPEN_SECS}
+        if (mine and not fetched and mine["state"] == "opening"
+                and now - mine["at"] < OPEN_GIVE_SECS and not _connected_laptop(now)):
+            answer["open"] = mine["id"]
+    return _phone_reply(answer)
+
+
+# --- Phone link: notifications ---------------------------------------------
+# "Mist has a question" and "a task ended", through Apple's push service, to
+# the phone that sent the task and only while it isn't looking at the app.
+# What is sent is one of the two PUSH_KINDS and nothing else: no task, no
+# question, no result, no laptop name. The words shown are in the app (sw.js).
+#
+# The key that signs them is made here once and stays in the database. It can
+# only send to phones that turned notifications on, and opens nothing.
+
+PUSH_KINDS = {"question": 10 * 60, "ended": 12 * 60 * 60}  # kind -> secs Apple may hold it
+PUSH_UNSEEN_SECS = 6  # an open app asks every 2 s
+PUSH_TIMEOUT_SECS = 10
+PUSH_HOST_SUFFIX = ".push.apple.com"  # the phone names the address, so only Apple's
+_B64URL_RX = re.compile(r"[A-Za-z0-9_-]{1,200}")
+
+
+def _b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _b64url_bytes(text):
+    """The bytes of an unpadded base64url string, or b""."""
+    if not isinstance(text, str) or not _B64URL_RX.fullmatch(text):
+        return b""
+    try:
+        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    except ValueError:
+        return b""
+
+
+def _push_keys(conn):
+    """(private, public) signing key as base64url; made on first use."""
+    read = "SELECT private FROM phone_push_key WHERE id=1"
+    row = conn.execute(read).fetchone()
+    if not row:
+        made = ec.generate_private_key(ec.SECP256R1()).private_numbers().private_value
+        conn.execute("INSERT OR IGNORE INTO phone_push_key VALUES (1, ?)",
+                     (_b64url(made.to_bytes(32, "big")),))
+        conn.commit()
+        row = conn.execute(read).fetchone()
+    private = ec.derive_private_key(int.from_bytes(_b64url_bytes(row[0]), "big"), ec.SECP256R1())
+    return row[0], _b64url(private.public_key().public_bytes(
+        Encoding.X962, PublicFormat.UncompressedPoint))
+
+
+def _push_due(now, wait=PUSH_UNSEEN_SECS):
+    """(phone, kind) to notify now, or None; each thing once. Call with
+    _laptop_lock held."""
+    if not _task or now - _task["looked"] < wait:
+        return None
+    question = _task["question"]
+    if _task_active():
+        if not question or question["answered"] or _task["stop"]:
+            return None
+        about, kind = question["id"], "question"
+    elif _task["seen"]:
+        return None
+    else:
+        about, kind = "ended", "ended"
+    if _task["told"] == about:
+        return None
+    _task["told"] = about
+    return _task["phone"], kind
+
+
+def _start_push(phone_id, kind):
+    """In its own thread: Apple may be slow, and the laptop is waiting."""
+    threading.Thread(target=_send_push, args=(phone_id, kind), daemon=True).start()
+
+
+def _send_push(phone_id, kind):
+    try:
+        with closing(get_db_connection()) as conn:
+            row = conn.execute("SELECT endpoint, p256dh, auth FROM phone_push WHERE phone_id=?",
+                               (phone_id,)).fetchone()
+            private = _push_keys(conn)[0] if row else None
+        if not row:
+            return
+        with requests.Session() as http:
+            http.max_redirects = 0
+            webpush(
+                {"endpoint": row[0], "keys": {"p256dh": row[1], "auth": row[2]}},
+                json.dumps({"kind": kind}), vapid_private_key=private,
+                vapid_claims={"sub": PHONE_ORIGIN}, ttl=PUSH_KINDS[kind],
+                headers={"Urgency": "high"}, timeout=PUSH_TIMEOUT_SECS, requests_session=http,
+            )
+        log_ok("📱 Phone link: a notification was sent")
+    except Exception as e:  # its text can hold the phone's address: never logged
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if isinstance(e, WebPushException) and status in (404, 410):  # turned off on the phone
+            with closing(get_db_connection()) as conn:
+                conn.execute("DELETE FROM phone_push WHERE phone_id=? AND endpoint=?",
+                             (phone_id, row[0]))
+                conn.commit()
+        log_warn(f"📱 Phone link: a notification was not sent ({type(e).__name__}, {status})")
 
 
 # --- Phone login: Face ID ---------------------------------------------------
@@ -2046,6 +2262,15 @@ def init_phone_db():
         conn.execute(
             "CREATE TABLE IF NOT EXISTS phone_sign_ins ("
             "token_hash TEXT PRIMARY KEY, phone_id INTEGER NOT NULL, expires REAL NOT NULL)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS phone_push ("
+            "phone_id INTEGER PRIMARY KEY, endpoint TEXT NOT NULL, "
+            "p256dh TEXT NOT NULL, auth TEXT NOT NULL)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS phone_push_key ("
+            "id INTEGER PRIMARY KEY CHECK (id = 1), private TEXT NOT NULL)"
         )
         conn.commit()
 
@@ -2218,15 +2443,19 @@ def phone_laptop_phones(name):
 @app.route("/phone/laptop/remove", methods=["POST"])
 @laptop_required
 def phone_laptop_remove(name):
+    global _open
     phone_id = _phone_json().get("id")
     if type(phone_id) is not int or not 0 < phone_id < 2 ** 31:
         return _phone_reply({"error": "bad_id"}, 400)
     with closing(get_db_connection()) as conn:
         conn.execute("DELETE FROM phone_sign_ins WHERE phone_id=?", (phone_id,))
+        conn.execute("DELETE FROM phone_push WHERE phone_id=?", (phone_id,))
         removed = conn.execute("DELETE FROM phones WHERE id=?", (phone_id,)).rowcount == 1
         conn.commit()
     if removed:
         with _laptop_lock:  # a lost phone's task ends with it
+            if _open and _open["phone"] == phone_id:
+                _open = None
             if _task_active() and _task["phone"] == phone_id:
                 _task["stop"] = True
         log_ok("📱 Phone login: a phone was removed")
@@ -2381,6 +2610,9 @@ def phone_login_finish():
 @phone_app_only
 def phone_logout():
     with closing(get_db_connection()) as conn:
+        conn.execute(
+            "DELETE FROM phone_push WHERE phone_id IN "
+            "(SELECT phone_id FROM phone_sign_ins WHERE token_hash=?)", (_phone_token_hash(),))
         conn.execute("DELETE FROM phone_sign_ins WHERE token_hash=?", (_phone_token_hash(),))
         conn.commit()
     response = _phone_reply({"ok": True})
@@ -2394,20 +2626,40 @@ def phone_logout():
 def phone_home(phone_id):
     """What the app shows once signed in: the laptop, and the last task."""
     global _task, _phone_seen
+    with closing(get_db_connection()) as conn:
+        push = {
+            "key": _push_keys(conn)[1],
+            "on": conn.execute("SELECT 1 FROM phone_push WHERE phone_id=?", (phone_id,)).fetchone()
+            is not None,
+        }
     with _laptop_lock:
         now = _phone_seen = time.monotonic()
+        if _task and _task["phone"] == phone_id:
+            _task["looked"] = now
+            _task["seen"] = not _task_active()
         held = _connected_laptop(now)
         report = (held and held["report"]) or {}
         if _task and not _task_active() and now - _task["at"] > TASK_KEEP_SECS:
             _task = None
+        question = _task["question"] if _task and _task["phone"] == phone_id else None
+        if question and now < question["until"]:
+            question = {
+                **{key: question[key] for key in ("id", "kind", "answered", *_QUESTION_PARTS)},
+                "left": int(question["until"] - now),
+            }
+        else:
+            question = None
         return _phone_reply({
             "laptop": held["name"] if held else None,
+            "opener": None if held else _opener_state(now),
             "can_run": bool(report),
             "locked": report.get("locked", False),
             "busy": report.get("busy", False),
             "paused": report.get("paused", False),
             "task": {key: _task[key] for key in ("id", "text", "state", "reason", "detail", "stop")}
             if _task else None,
+            "question": question,
+            "push": push,
         })
 
 
@@ -2437,7 +2689,8 @@ def phone_task(phone_id):
         _task = {
             "id": secrets.token_hex(16), "text": text, "phone": phone_id,
             "session": held["session"], "state": "waiting", "reason": "",
-            "detail": "", "stop": False, "at": now,
+            "detail": "", "stop": False, "at": now, "question": None,
+            "looked": now, "told": None, "seen": False,
         }
     log_ok("📱 Phone link: a task was sent")
     return _phone_reply({"ok": True})
@@ -2454,6 +2707,89 @@ def phone_stop(phone_id):
         if found:
             _task["stop"] = True
     return _phone_reply({"ok": True} if found else {"error": "no_task"}, 200 if found else 409)
+
+
+@app.route("/phone/answer", methods=["POST", "OPTIONS"])
+@phone_app_only
+@phone_required
+def phone_answer(phone_id):
+    """Names the question, so a late tap can't answer the next one. The first
+    answer counts. For a question in words, null means "skip it"."""
+    data = _phone_json()
+    answer = data.get("answer")
+    with _laptop_lock:
+        question = _task["question"] if _task_active() and _task["phone"] == phone_id else None
+        if (not question or question["id"] != data.get("id") or question["answered"]
+                or _task["stop"] or time.monotonic() >= question["until"]):
+            return _phone_reply({"error": "no_question"}, 409)
+        if question["kind"] == "confirm":
+            good = answer in ("yes", "no")
+        else:
+            answer = answer.strip() if isinstance(answer, str) else answer
+            good = answer is None or (isinstance(answer, str) and 0 < len(answer) <= ANSWER_MAX_CHARS)
+        if not good:
+            return _phone_reply({"error": "bad_answer"}, 400)
+        question.update(answered=True, answer=answer)
+    log_ok("📱 Phone link: a question was answered")
+    return _phone_reply({"ok": True})
+
+
+@app.route("/phone/open", methods=["POST", "OPTIONS"])
+@phone_app_only
+@phone_required
+def phone_open(phone_id):
+    global _open
+    with _laptop_lock:
+        now = time.monotonic()
+        state = _opener_state(now)
+        if _connected_laptop(now) or not state:
+            return _phone_reply({"error": "already_open" if _connected_laptop(now) else "no_helper"}, 409)
+        if state != "opening":  # a second tap changes nothing
+            _open = {"id": secrets.token_hex(16), "phone": phone_id,
+                     "session": _opener["session"], "at": now, "state": "opening"}
+    log_ok("📱 Phone link: opening Mist was asked for")
+    return _phone_reply({"ok": True})
+
+
+def _push_address(sent):
+    """(endpoint, p256dh, auth) of a browser's push subscription, or None."""
+    endpoint = sent.get("endpoint")
+    keys = sent.get("keys") if isinstance(sent.get("keys"), dict) else {}
+    p256dh, auth = keys.get("p256dh"), keys.get("auth")
+    if not isinstance(endpoint, str) or len(endpoint) > 1000:
+        return None
+    try:
+        url = urlparse(endpoint)
+        ours = (url.scheme == "https" and url.port in (None, 443) and "@" not in url.netloc
+                and (url.hostname or "").endswith(PUSH_HOST_SUFFIX))
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), _b64url_bytes(p256dh))
+    except ValueError:
+        return None
+    return (endpoint, p256dh, auth) if ours and len(_b64url_bytes(auth)) == 16 else None
+
+
+@app.route("/phone/push/on", methods=["POST", "OPTIONS"])
+@phone_app_only
+@phone_required
+def phone_push_on(phone_id):
+    address = _push_address(_phone_json())
+    if not address:
+        return _phone_reply({"error": "bad_push"}, 400)
+    with closing(get_db_connection()) as conn:
+        conn.execute("DELETE FROM phone_push WHERE phone_id=? OR endpoint=?", (phone_id, address[0]))
+        conn.execute("INSERT INTO phone_push VALUES (?, ?, ?, ?)", (phone_id, *address))
+        conn.commit()
+    return _phone_reply({"ok": True})
+
+
+@app.route("/phone/push/off", methods=["POST", "OPTIONS"])
+@phone_app_only
+@phone_required
+def phone_push_off(phone_id):
+    with closing(get_db_connection()) as conn:
+        conn.execute("DELETE FROM phone_push WHERE phone_id=?", (phone_id,))
+        conn.commit()
+    return _phone_reply({"ok": True})
 
 
 def _startup_async():
