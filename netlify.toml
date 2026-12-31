@@ -36,3 +36,16 @@
   to = "https://mist-ai.fly.dev/dashboard"
   status = 200
   force = true
+
+  # Only the two API calls /auth and /dashboard make. Don't widen this to /api/*.
+  [[redirects]]
+  from = "/api/auth/google"
+  to = "https://mist-ai.fly.dev/api/auth/google"
+  status = 200
+  force = true
+
+  [[redirects]]
+  from = "/api/status/key"
+  to = "https://mist-ai.fly.dev/api/status/key"
+  status = 200
+  force = true

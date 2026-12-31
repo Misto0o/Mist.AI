@@ -601,6 +601,22 @@ def csrf_protect(f):
     return wrapped
 
 
+# Netlify passes the sign-in from mistai.org on to this server, so the browser's
+# Origin is mistai.org while the host is ours. Exact match: no subdomains, no http.
+SITE_ORIGIN = "https://mistai.org"
+
+
+def sign_in_origin_only(f):
+    """csrf_protect for the Google sign-in only: also accepts mistai.org."""
+    @wraps(f)
+    def wrapped(*args, **kwargs):
+        if request.headers.get("Origin") != SITE_ORIGIN and not _same_origin_ok():
+            return jsonify({"error": "Cross-origin request rejected"}), 403
+        return f(*args, **kwargs)
+
+    return wrapped
+
+
 # --- Public API --------------------------------------------------------------
 
 @app.route("/api/chat", methods=["POST"])
@@ -805,7 +821,7 @@ def api_status():
 
 
 @app.route("/api/auth/google", methods=["POST"])
-@csrf_protect
+@sign_in_origin_only
 def google_auth():
     credential = (request.get_json(silent=True) or {}).get("credential")
     if not credential:
@@ -3339,6 +3355,8 @@ def api_key_status():
             }
         ),
         200,
+        # Netlify sits in front of this for mistai.org; it must never keep a copy.
+        {"Cache-Control": "no-store"},
     )
 
 
