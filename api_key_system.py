@@ -111,15 +111,16 @@ def log_api_usage(api_key, model, message_len, response_len, status):
         print("Usage log error:", e)
 
 
-# Deactivates an API key to prevent further use
-def revoke_api_key(api_key: str):
-    try:
-        supabase_client.table("api_keys").update({"is_active": False}).eq(
-            "api_key", api_key
-        ).execute()
-        return True
-    except Exception:
-        return False
+# Deactivates the API key with this row id. Returns False when no key has it.
+# Raises if Supabase can't be reached, so a failure never looks like a success.
+def revoke_api_key(key_id: str):
+    res = (
+        supabase_client.table("api_keys")
+        .update({"is_active": False})
+        .eq("id", key_id)
+        .execute()
+    )
+    return bool(res.data)
 
 
 # Flask decorator to validate API key and enforce rate limits on protected routes
@@ -183,11 +184,30 @@ def create_api_key(name: str, user_id=None):
         return None, str(e)
 
 
+# Every key for the admin page: active ones first, newest first. The full key is
+# never included. Raises if Supabase can't be reached, so that can't look like
+# "no keys".
 def list_api_keys():
-    try:
-        res = supabase_client.table("api_keys").select(
-            "id, user_id, api_key, name, is_active, created_at, last_used, requests_total"
-        ).execute()
-        return res.data or []
-    except Exception:
-        return []
+    rows = (
+        supabase_client.table("api_keys")
+        .select("id, user_id, api_key, name, is_active, created_at, last_used, requests_total")
+        .order("is_active", desc=True)
+        .order("created_at", desc=True)
+        .execute()
+        .data
+    )
+    users = supabase_client.table("users").select("id, email").execute().data
+    emails = {user["id"]: user["email"] for user in users}
+    return [
+        {
+            "id": row["id"],
+            "email": emails.get(row["user_id"]),
+            "name": row["name"],
+            "preview": f"{row['api_key'][:11]}…{row['api_key'][-4:]}",
+            "is_active": bool(row["is_active"]),
+            "requests": row["requests_total"] or 0,
+            "created": (row["created_at"] or "")[:10],
+            "last_used": (row["last_used"] or "")[:10],
+        }
+        for row in rows
+    ]

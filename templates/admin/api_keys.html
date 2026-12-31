@@ -2,412 +2,164 @@
 <html lang="en">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>API Keys - Mist.AI Admin</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>API Keys - Mist.AI Admin</title>
+  <style>
+    * { box-sizing: border-box; }
 
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            background: #0f0f1e;
-            color: #e0e0e0;
-            padding: 20px;
-        }
+    body {
+      margin: 0;
+      background-color: #0d0d0d;
+      font-family: Arial, sans-serif;
+      color: #eee;
+      display: flex;
+      justify-content: center;
+      padding: 1.5rem;
+    }
 
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-        }
+    .panel {
+      width: 100%;
+      max-width: 1000px;
+      background: #1a1a1a;
+      padding: 2rem;
+      border-radius: 14px;
+      box-shadow: 0 0 30px rgba(0, 0, 0, 0.6);
+    }
 
-        h1 {
-            margin-bottom: 30px;
-            color: #fff;
-        }
+    h1 { margin: 0.75rem 0 0.25rem; font-size: 1.7rem; color: #fff; }
+    .subtitle { color: #999; font-size: 0.9rem; margin: 0 0 1.5rem; }
 
-        .card {
-            background: #1a1a2e;
-            border: 1px solid #2a2a3e;
-            border-radius: 8px;
-            padding: 20px;
-            margin-bottom: 20px;
-        }
+    nav { display: flex; gap: 1.25rem; font-size: 0.9rem; }
+    nav a { color: #ff4d4d; font-weight: bold; text-decoration: none; }
+    nav a:hover { color: #ff7777; }
 
-        .btn {
-            padding: 10px 16px;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 14px;
-            font-weight: 500;
-            transition: all 0.2s;
-        }
+    .flash { padding: 0.75rem 1rem; border-radius: 8px; margin-bottom: 1rem; font-size: 0.95rem; border: 1px solid; }
+    .flash.success { background: #1a3a1a; color: #4caf50; }
+    .flash.error { background: #3a1a1a; color: #ff7777; }
+    .flash.info { background: #1a2a3a; color: #4da6ff; }
 
-        .btn-primary {
-            background: #3b82f6;
-            color: white;
-        }
+    .stats-bar { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+    .stat-card { flex: 1; min-width: 110px; background: #222; border-radius: 10px; padding: 1rem; text-align: center; }
+    .stat-number { font-size: 1.8rem; font-weight: bold; color: #fff; }
+    .stat-label { font-size: 0.8rem; color: #999; margin-top: 0.2rem; }
 
-        .btn-primary:hover {
-            background: #2563eb;
-            transform: translateY(-2px);
-        }
+    #keySearch {
+      width: 100%;
+      padding: 0.7rem 0.9rem;
+      margin-bottom: 1rem;
+      border: 1px solid #333;
+      border-radius: 8px;
+      background: #222;
+      color: #fff;
+      font-size: 0.95rem;
+    }
+    #keySearch:focus { outline: none; border-color: #ff4d4d; }
 
-        .btn-danger {
-            background: #ef4444;
-            color: white;
-            padding: 6px 12px;
-            font-size: 12px;
-        }
+    .table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid #2a2a2a; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { padding: 0.7rem 0.9rem; border-bottom: 1px solid #222; text-align: left; white-space: nowrap; }
+    th { background: #1f1f1f; color: #aaa; font-size: 0.8rem; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: #1f1f1f; }
+    td.who { white-space: normal; overflow-wrap: anywhere; min-width: 170px; }
+    td.who small { display: block; color: #999; margin-top: 0.15rem; }
+    td.num { text-align: right; }
+    th.num { text-align: right; }
+    .revoked td { color: #888; }
+    .active-label { color: #4caf50; font-weight: bold; }
+    .empty-state { color: #999; padding: 1.5rem; text-align: center; }
 
-        .btn-danger:hover {
-            background: #dc2626;
-        }
+    button {
+      padding: 0.4rem 0.8rem;
+      background: #ff4d4d;
+      border: none;
+      border-radius: 8px;
+      color: #fff;
+      font-weight: bold;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    button:hover { background: #cc0000; }
 
-        .form-group {
-            margin-bottom: 15px;
-        }
-
-        label {
-            display: block;
-            margin-bottom: 6px;
-            color: #b0b0c0;
-            font-size: 14px;
-        }
-
-        input[type="text"] {
-            width: 100%;
-            padding: 10px;
-            border: 1px solid #2a2a3e;
-            border-radius: 6px;
-            background: #0f0f1e;
-            color: #e0e0e0;
-            font-size: 14px;
-        }
-
-        input:focus {
-            outline: none;
-            border-color: #3b82f6;
-            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
-        }
-
-        .alert {
-            padding: 12px 16px;
-            border-radius: 6px;
-            margin-bottom: 20px;
-            font-size: 14px;
-        }
-
-        .alert-success {
-            background: #d1fae5;
-            color: #065f46;
-            border: 1px solid #6ee7b7;
-        }
-
-        .alert-error {
-            background: #fee2e2;
-            color: #991b1b;
-            border: 1px solid #fca5a5;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 14px;
-        }
-
-        th {
-            background: #0f0f1e;
-            padding: 12px;
-            text-align: left;
-            font-weight: 600;
-            border-bottom: 1px solid #2a2a3e;
-            color: #999;
-        }
-
-        td {
-            padding: 12px;
-            border-bottom: 1px solid #2a2a3e;
-        }
-
-        tr:hover {
-            background: #0a0a1a;
-        }
-
-        .status-badge {
-            display: inline-block;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 12px;
-            font-weight: 500;
-        }
-
-        .status-active {
-            background: rgba(16, 185, 129, 0.2);
-            color: #10b981;
-        }
-
-        .status-inactive {
-            background: rgba(239, 68, 68, 0.2);
-            color: #ef4444;
-        }
-
-        .key-short {
-            color: #10b981;
-            font-family: monospace;
-            font-size: 12px;
-        }
-
-        .empty-state {
-            text-align: center;
-            padding: 40px 20px;
-            color: #666;
-        }
-
-        .empty-state h3 {
-            margin-bottom: 10px;
-            color: #999;
-        }
-
-        .loading {
-            display: none;
-            text-align: center;
-            color: #999;
-            padding: 20px;
-        }
-
-        .spinner {
-            display: inline-block;
-            width: 20px;
-            height: 20px;
-            border: 3px solid #2a2a3e;
-            border-top: 3px solid #3b82f6;
-            border-radius: 50%;
-            animation: spin 1s linear infinite;
-        }
-
-        @keyframes spin {
-            0% {
-                transform: rotate(0deg);
-            }
-
-            100% {
-                transform: rotate(360deg);
-            }
-        }
-
-        .stats {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
-            margin-bottom: 30px;
-        }
-
-        .stat-card {
-            background: #1a1a2e;
-            border: 1px solid #2a2a3e;
-            padding: 20px;
-            border-radius: 8px;
-            text-align: center;
-        }
-
-        .stat-number {
-            font-size: 32px;
-            font-weight: bold;
-            color: #3b82f6;
-        }
-
-        .stat-label {
-            color: #999;
-            font-size: 13px;
-            margin-top: 5px;
-        }
-
-        .action-buttons {
-            display: flex;
-            gap: 8px;
-        }
-    </style>
+    @media (max-width: 600px) {
+      body { padding: 0.75rem; }
+      .panel { padding: 1.25rem; }
+      .stats-bar { gap: 0.5rem; }
+    }
+  </style>
 </head>
 
 <body>
-    <div class="container">
-        <h1>🔐 API Keys Management</h1>
+  <div class="panel">
+    <nav>
+      <a href="{{ url_for('admin_panel') }}">← Admin panel</a>
+      <a href="{{ url_for('admin_logout') }}">Log out</a>
+    </nav>
+    <h1>🔑 API Keys</h1>
+    <p class="subtitle">People get a key at mistai.org/auth. A revoked key stops working straight away.</p>
 
-        <!-- Stats -->
-        <div class="stats">
-            <div class="stat-card">
-                <div class="stat-number" id="totalKeys">-</div>
-                <div class="stat-label">Total Keys</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-number" id="activeKeys">-</div>
-                <div class="stat-label">Active Keys</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-number" id="revokedKeys">-</div>
-                <div class="stat-label">Revoked Keys</div>
-            </div>
-        </div>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
 
-        <!-- Alert Messages -->
-        <div id="alert-container"></div>
-
-        <!-- Keys Table -->
-        <div class="card">
-            <h2 style="margin-bottom: 20px; font-size: 18px;">All API Keys (User Generated)</h2>
-
-            <div class="loading" id="loading">
-                <div class="spinner"></div>
-                <p>Loading keys...</p>
-            </div>
-
-            <div id="keys-table-container">
-                <table id="keys-table">
-                    <thead>
-                        <tr>
-                            <th>Key Preview</th>
-                            <th>Name</th>
-                            <th>User ID</th>
-                            <th>Status</th>
-                            <th>Created</th>
-                            <th>Last Used</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="keys-tbody">
-                        <tr>
-                            <td colspan="7" class="empty-state">
-                                <h3>No API keys yet</h3>
-                                <p>Keys created by users will appear here</p>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <!-- Info Card -->
-        <div class="card">
-            <h3>📚 About User API Keys</h3>
-            <p style="margin-bottom: 15px; color: #b0b0c0; font-size: 13px;">
-                Users generate API keys through the /auth page. Each key is stored in Supabase and can be used to make
-                authenticated requests to the /api/v1/chat endpoint. Keys can be revoked here to disable access.
-            </p>
-        </div>
+    {% if keys is none %}
+    <div class="flash error">
+      Couldn't load the keys from Supabase, so this isn't an empty list. Check in the Supabase dashboard
+      that the project isn't paused, then reload this page.
     </div>
-    <script>
-        // Load API keys on page load
-        document.addEventListener('DOMContentLoaded', loadApiKeys);
+    {% else %}
+    {% set active = keys | selectattr("is_active") | list | length %}
+    <div class="stats-bar">
+      <div class="stat-card"><div class="stat-number">{{ active }}</div><div class="stat-label">Active</div></div>
+      <div class="stat-card"><div class="stat-number">{{ keys | length - active }}</div><div class="stat-label">Revoked</div></div>
+      <div class="stat-card"><div class="stat-number">{{ keys | sum(attribute="requests") }}</div><div class="stat-label">Total requests</div></div>
+    </div>
 
-        // Replace the loadApiKeys function with this:
-        async function loadApiKeys() {
-            const loading = document.getElementById('loading');
-            loading.style.display = 'block';
+    {% if keys %}
+    <input type="search" id="keySearch" placeholder="Search by name, email or key" aria-label="Search keys" />
+    {% endif %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Owner</th><th>Key</th><th>Status</th><th class="num">Requests</th><th>Created</th><th>Last used</th><th></th></tr>
+        </thead>
+        <tbody>
+          <!-- Names come from other people. Keep them auto-escaped: never add |safe. -->
+          {% for key in keys %}
+          <tr class="key-row{{ '' if key.is_active else ' revoked' }}">
+            <td class="who">{{ key.email or "No account" }}<small>{{ key.name }}</small></td>
+            <td><code>{{ key.preview }}</code></td>
+            <td>{% if key.is_active %}<span class="active-label">Active</span>{% else %}Revoked{% endif %}</td>
+            <td class="num">{{ key.requests }}</td>
+            <td>{{ key.created }}</td>
+            <td>{{ key.last_used or "Never" }}</td>
+            <td>
+              {% if key.is_active %}
+              <form method="POST" action="{{ url_for('revoke_api_key_admin', key_id=key.id) }}"
+                onsubmit="return confirm('Revoke this key? Any app using it stops working.');">
+                <button type="submit">Revoke</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="empty-state">No API keys yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
 
-            try {
-                const response = await fetch('/admin/api-keys', {
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
-                });
-
-                const data = await response.json();
-                const keys = data.api_keys || [];
-
-                loading.style.display = 'none';
-                const tbody = document.getElementById('keys-tbody');
-                tbody.innerHTML = '';
-
-                if (keys.length === 0) {
-                    tbody.innerHTML = `
-                <tr>
-                    <td colspan="7" class="empty-state">
-                        <h3>No API keys yet</h3>
-                        <p>Keys created by users will appear here</p>
-                    </td>
-                </tr>`;
-                    updateStats(keys);
-                    return;
-                }
-
-                keys.forEach(key => {
-                    const created = key.created_at ? new Date(key.created_at).toLocaleDateString() : 'N/A';
-                    const lastUsed = key.last_used ? new Date(key.last_used).toLocaleDateString() : 'Never';
-                    const statusBadge = key.is_active ?
-                        '<span class="status-badge status-active">✓ Active</span>' :
-                        '<span class="status-badge status-inactive">✗ Revoked</span>';
-                    const keyPreview = key.api_key ? key.api_key.substring(0, 16) + '...' + key.api_key.slice(-4) : 'N/A';
-                    const userId = key.user_id ? key.user_id.substring(0, 8) + '...' : 'N/A';
-
-                    const row = document.createElement('tr');
-                    row.innerHTML = `
-                <td><code class="key-short">${keyPreview}</code></td>
-                <td>${key.name}</td>
-                <td style="font-size: 12px; color: #999;">${userId}</td>
-                <td>${statusBadge}</td>
-                <td style="font-size: 13px; color: #999;">${created}</td>
-                <td style="font-size: 13px; color: #999;">${lastUsed}</td>
-                <td>
-                    <div class="action-buttons">
-                        ${key.is_active ? `
-                            <button class="btn btn-danger" onclick="revokeKey('${key.id}', '${key.name}')">
-                                Revoke
-                            </button>
-                        ` : '<span style="color: #999; font-size: 12px;">Already revoked</span>'}
-                    </div>
-                </td>`;
-                    tbody.appendChild(row);
-                });
-
-                updateStats(keys);
-
-            } catch (error) {
-                loading.style.display = 'none';
-                showAlert('Failed to load: ' + error.message, 'error');
-            }
-        }
-
-        function updateStats(active, all) {
-            const totalKeys = all ? all.length : 0;
-            const activeCount = all ? all.filter(k => k.is_active).length : 0;
-            const revokedCount = totalKeys - activeCount;
-
-            document.getElementById('totalKeys').textContent = totalKeys;
-            document.getElementById('activeKeys').textContent = activeCount;
-            document.getElementById('revokedKeys').textContent = revokedCount;
-        }
-
-        async function revokeKey(keyId, keyName) {
-            if (!confirm(`Revoke "${keyName}"?`)) return;
-
-            try {
-                const response = await fetch(`/admin/api-keys/${keyId}/revoke`, {
-                    method: 'POST'
-                });
-                if (!response.ok) throw new Error('Failed to revoke');
-                showAlert(`"${keyName}" revoked`, 'success');
-                loadApiKeys();
-            } catch (error) {
-                showAlert('Error: ' + error.message, 'error');
-            }
-        }
-
-        function showAlert(message, type = 'info') {
-            const container = document.getElementById('alert-container');
-            const alertDiv = document.createElement('div');
-            alertDiv.className = `alert alert-${type}`;
-            alertDiv.textContent = message;
-
-            container.appendChild(alertDiv);
-
-            setTimeout(() => {
-                alertDiv.remove();
-            }, 5000);
-        }
-    </script>
+  <script>
+    document.getElementById("keySearch")?.addEventListener("input", e => {
+      const wanted = e.target.value.trim().toLowerCase();
+      document.querySelectorAll(".key-row").forEach(row => {
+        row.hidden = !row.textContent.toLowerCase().includes(wanted);
+      });
+    });
+  </script>
 </body>
 
 </html>

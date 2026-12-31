@@ -1755,10 +1755,12 @@ def admin_logout():
 @app.route("/admin/api-keys", methods=["GET"])
 @login_required
 def view_api_keys():
-    keys = list_api_keys()
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-        return jsonify({"api_keys": keys})
-    return render_template("admin/api_keys.html", api_keys=keys)
+    try:
+        keys = list_api_keys()
+    except Exception as e:
+        log_err(f"Couldn't load API keys: {type(e).__name__}: {str(e)[:120]}")
+        keys = None  # the page says loading failed, not "no keys"
+    return render_template("admin/api_keys.html", keys=keys), 200 if keys is not None else 502
 
 
 @app.route("/admin/api-keys/create", methods=["POST"])
@@ -1788,16 +1790,19 @@ def create_api_key_admin():
     )
 
 
-@app.route("/admin/api-keys/<key_hash>/revoke", methods=["POST"])
+@app.route("/admin/api-keys/<key_id>/revoke", methods=["POST"])
 @login_required
 @csrf_protect
-def revoke_api_key_admin(key_hash):
+def revoke_api_key_admin(key_id):
     try:
-        revoke_api_key(key_hash)
+        if revoke_api_key(key_id):
+            flash("Key revoked.", "success")
+        else:
+            flash("That key wasn't found, so nothing was revoked.", "error")
     except Exception as e:
-        log_err(f"Failed to revoke API key: {e}")
-        return jsonify({"success": False, "error": "Failed to revoke key"}), 500
-    return jsonify({"success": True, "message": "Key revoked"}), 200
+        log_err(f"Failed to revoke API key: {type(e).__name__}: {str(e)[:120]}")
+        flash("Couldn't reach Supabase, so the key was NOT revoked.", "error")
+    return redirect(url_for("view_api_keys"))
 
 
 # --- Phone link: which laptop is connected --------------------------------
