@@ -58,6 +58,7 @@ byId("sign-out").addEventListener("click", async event => {
     try {
         const response = await post("/account/sign-out");
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        try { localStorage.removeItem("mistai-signed-in"); } catch { /* blocked */ }  // tells open chat tabs
         show(null);
         say("You're logged out.");
     } catch (error) {

@@ -788,6 +788,8 @@
                 ip: userIP,
                 token: getUserToken(),
             };
+            const accountPass = await getAccountPass();   // null for guests, without waiting
+            if (accountPass) payload.account_pass = accountPass;
 
             let response;
             try {
@@ -2115,6 +2117,8 @@
         formData.append("token", getUserToken());
         const userIP = await getUserIP();
         if (userIP) formData.append("ip", userIP);
+        const accountPass = await getAccountPass();
+        if (accountPass) formData.append("account_pass", accountPass);
         try {
             const response = await fetch(getBackendBase() + "/chat", {
                 method: "POST",
@@ -2244,6 +2248,45 @@
         document.getElementById("account-email").textContent = email || "";
     }
 
+    // The login cookie only goes to mistai.org. This short-lived pass, signed by the
+    // server, tells the chat server who is signed in.
+    const SIGNED_IN_KEY = "mistai-signed-in";   // only a hint to ask for a pass; proves nothing
+    const PASS_FRESH_MS = 10 * 60 * 1000;       // the server accepts it for 15 minutes
+    let account = { pass: null, freshUntil: 0, retryAt: 0 };
+
+    function setAccount(data) {
+        account = { pass: data.pass || null, freshUntil: Date.now() + PASS_FRESH_MS, retryAt: 0 };
+        showAccount(data.signed_in ? data.email : null);
+        try {
+            // A new value after each log out, so other tabs can tell.
+            if (!data.signed_in) localStorage.removeItem(SIGNED_IN_KEY);
+            else if (!localStorage.getItem(SIGNED_IN_KEY)) localStorage.setItem(SIGNED_IN_KEY, String(Date.now()));
+            account.hint = localStorage.getItem(SIGNED_IN_KEY);
+        } catch { /* storage full or blocked */ }
+    }
+
+    async function loadAccount(timeoutMs) {
+        const response = await fetch("/account/me", { signal: AbortSignal.timeout(timeoutMs) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        setAccount(await response.json());
+    }
+
+    // Guests never wait here. If accounts are down, the message goes out as a guest's.
+    async function getAccountPass() {
+        const hint = localStorage.getItem(SIGNED_IN_KEY);
+        // Logged out, or in again, in another tab: this tab's pass is no longer right.
+        if (account.pass && hint !== (account.hint ?? null)) account = { pass: null, freshUntil: 0, retryAt: 0 };
+        if (!account.pass && !hint) return null;
+        if (account.pass && Date.now() < account.freshUntil) return account.pass;
+        if (Date.now() < account.retryAt) return null;
+        try {
+            await loadAccount(2500);
+        } catch {
+            account = { pass: null, freshUntil: 0, retryAt: Date.now() + 60000 };
+        }
+        return account.pass;
+    }
+
     async function initAccount() {
         const signOut = document.getElementById("account-sign-out");
         if (!signOut) return;
@@ -2252,7 +2295,7 @@
             try {
                 const response = await fetch("/account/sign-out", { method: "POST" });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                showAccount(null);
+                setAccount({ signed_in: false });
             } catch (err) {
                 console.error("Log out failed:", err);
                 alert("You're still logged in. Check your connection, then try again.");
@@ -2261,9 +2304,7 @@
             }
         });
         try {
-            const response = await fetch("/account/me");
-            const data = response.ok ? await response.json() : {};
-            if (data.signed_in) showAccount(data.email);
+            await loadAccount(10000);
         } catch { /* stay a guest */ }
     }
 

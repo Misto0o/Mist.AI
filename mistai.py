@@ -19,6 +19,7 @@ import secrets
 import logging
 import asyncio
 import sqlite3
+import traceback
 import hmac
 import threading
 import queue as queue_module
@@ -33,6 +34,7 @@ from urllib.parse import urlparse
 
 from flask import (
     Flask,
+    g,
     request,
     jsonify,
     render_template,
@@ -46,7 +48,7 @@ from flask import (
     Response,
 )
 from flask_cors import CORS
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import HTTPException, NotFound
 
 from dotenv import load_dotenv
 import httpx
@@ -212,29 +214,39 @@ log.addHandler(_handler)
 logging.getLogger("werkzeug").disabled = True
 
 
-def log_chat(ip, model, message, response):
-    log.info(f"📩 {ip} [{model}] {message[:80]}")
-    log.info(f"🤖 {response[:80]}")
+# Never put what people write, or an AI company's error text (it can quote them),
+# in these logs. The privacy page promises that.
+def log_chat(ctx):
+    """One line per message: who, model, time taken."""
+    web = " | web search" if ctx.grounding_text else ""
+    log.info(f"💬 {ctx.who} | {_log_model(ctx.model_choice)} | {time.time() - ctx.started:.1f}s{web}")
+
+
+def _log_model(model) -> str:
+    return model if model in VALID_MODELS else "other model"
+
+
+def error_kind(e) -> str:
+    """What went wrong and where, without the error's own text."""
+    status = _provider_status(e)
+    ours = [f for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__]
+    return (
+        type(e).__name__
+        + (f" {status}" if status else "")
+        + (f" (mistai.py:{ours[-1].lineno})" if ours else "")
+    )
 
 
 def log_warn(msg):
-    log.warning(f"⚠️  {msg}")
+    log.warning(f"⚠️ {msg.removeprefix('⚠️').lstrip()}")
 
 
 def log_err(msg):
-    log.error(f"❌ {msg}")
+    log.error(f"❌ {msg.removeprefix('❌').lstrip()}")
 
 
 def log_ok(msg):
     log.info(f"✅ {msg}")
-
-
-def log_search(msg):
-    log.info(f"🔍 {msg}")
-
-
-def log_router(decision):
-    log.info(f"🧭 Tavily → {decision}")
 
 
 app.logger.handlers.clear()
@@ -360,12 +372,13 @@ def _log_writer_thread():
             log_warn(f"⚠️ Log writer thread error: {e}")
 
 
-def safe_log_chat(user_ip, model_choice, message, response, grounded):
+def safe_log_chat(user_ip, model_choice, message, response, grounded, email=None):
     """Queues a chat entry for the background writer; never raises."""
     try:
         entry = {
             "timestamp": datetime.now().isoformat(),
             "ip": user_ip,
+            **({"email": email} if email else {}),
             "model": model_choice,
             "message": message[:800],
             "response": response[:800],
@@ -392,21 +405,28 @@ DOWN_REASON = None
 DOWN_TIMESTAMP = None
 _down_lock = threading.Lock()
 
-# These are the upstream's problem, not ours — log and stay up.
-_NON_CRITICAL_EXCEPTIONS = (
-    httpx.TimeoutException,
-    httpx.ConnectError,
-    httpx.ReadError,
-)
+class EmptyReply(RuntimeError):
+    """A model answered with no text. A visitor can ask for that."""
 
 
 def _is_critical_error(exc: BaseException) -> bool:
-    """5xx from upstream = their outage, stay up. Everything else = critical."""
-    if isinstance(exc, _NON_CRITICAL_EXCEPTIONS):
+    """Only a fault of ours takes the whole site down. An AI company's outage, or
+    something a visitor sent, must not."""
+    # Gemini's library retries a 503 by itself, then wraps the last error.
+    if type(exc).__name__ == "RetryError":
+        exc = getattr(exc, "cause", None) or TimeoutError()
+    if isinstance(exc, (HTTPException, EmptyReply)) or _is_timeout_error(exc):
         return False
-    if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code < 500
-    return True
+    if type(exc).__name__ in ("BlockedPromptException", "StopCandidateException"):
+        return False
+    status = _provider_status(exc)
+    if status is None:
+        return True
+    if status == 429:  # its rate limit; it clears by itself
+        return False
+    if status in (400, 413, 422):  # the company won't take this input
+        return getattr(exc, "reason", None) == "API_KEY_INVALID"  # unless it's our key
+    return status < 500
 
 
 def set_down_mode(reason: str):
@@ -772,7 +792,7 @@ async def api_chat():
         try:
             ai_response = await get_model_response(model, modified_message)
         except Exception as e:
-            log_err(f"Model execution failed: {type(e).__name__}: {str(e)[:120]}")
+            log_err(f"Model execution failed: {error_kind(e)}")
             return (
                 jsonify(
                     {
@@ -803,7 +823,7 @@ async def api_chat():
         )
 
     except Exception as e:
-        log_err(f"API Error: {type(e).__name__}: {str(e)[:120]}")
+        log_err(f"API Error: {error_kind(e)}")
         return jsonify({"error": redact_keys(e), "is_down": is_down}), 500
 
 
@@ -929,7 +949,9 @@ def account_me():
         return _account_reply({"error": "Accounts unavailable"}, 503)
     if not user:
         return _account_reply({"signed_in": False})
-    return _account_reply({"signed_in": True, "email": user["email"]})
+    return _account_reply(
+        {"signed_in": True, "email": user["email"], "pass": accounts.make_pass(user)}
+    )
 
 
 @app.route("/account/sign-in", methods=["POST"])
@@ -1148,7 +1170,7 @@ def _error_response(e, status_code: int):
 
 @app.errorhandler(500)
 def handle_500(e):
-    log_err(f"500 error: {e}")
+    log_err(f"500 error: {error_kind(e)}")
     return _error_response(e, 500)
 
 
@@ -1156,7 +1178,7 @@ def handle_500(e):
 def handle_exception(e):
     if isinstance(e, NotFound):
         return handle_404(e)
-    log_err(f"Unhandled exception: {type(e).__name__}: {e}")
+    log_err(f"Unhandled exception: {error_kind(e)}")
     return _error_response(e, 500)
 
 
@@ -1252,6 +1274,7 @@ def ensure_gemini_configured():
 
 async def analyze_image_with_gemini(img_url_or_bytes):
     """Extracts text/description from a URL, data URI, file path, or raw bytes."""
+    unloadable = "⚠️ Unable to analyze this image — it couldn't be loaded."
     try:
         if isinstance(img_url_or_bytes, str):
             if img_url_or_bytes.startswith("http"):
@@ -1289,16 +1312,23 @@ async def analyze_image_with_gemini(img_url_or_bytes):
         response = await asyncio.to_thread(sync_generate)
         return response.text.strip()
 
-    except ValueError as e:
-        if "reciting from copyrighted material" in str(e) or "finish_reason" in str(e):
-            log_warn(f"⚠️ Gemini image filter: {str(e)[:80]}")
+    except (httpx.HTTPError, OSError) as e:
+        log_warn(f"Image analysis failed: {error_kind(e)}")
+        return unloadable
+    except Exception as e:
+        if isinstance(e, ValueError) and (
+            "reciting from copyrighted material" in str(e) or "finish_reason" in str(e)
+        ):
+            log_warn("Gemini wouldn't describe an image (copyright filter)")
             return (
                 "⚠️ Unable to analyze this image — it may contain copyrighted material."
             )
-        raise
-    except (httpx.HTTPError, OSError) as e:
-        log_warn(f"⚠️ Image analysis failed: {type(e).__name__}: {str(e)[:80]}")
-        return "⚠️ Unable to analyze this image — it couldn't be loaded."
+        # An AI company's error goes on to the chat's error handling. Anything else
+        # is the picture itself: broken, enormous, or an odd shape.
+        if _provider_status(e) is not None or type(e).__name__ == "RetryError":
+            raise
+        log_warn(f"Image analysis failed: {error_kind(e)}")
+        return unloadable
 
 
 def parse_expression(text):
@@ -1463,7 +1493,7 @@ def process_txt(file_content: bytes) -> str:
 def process_json(file_content: bytes) -> str:
     try:
         return json.dumps(json.loads(file_content.decode("utf-8")), indent=4)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):  # not JSON, not UTF-8, or nested too deeply
         return "⚠️ Invalid JSON file."
 
 
@@ -1557,6 +1587,12 @@ def init_db():
         conn.execute(
             "CREATE TABLE IF NOT EXISTS down_mode "
             "(id INTEGER PRIMARY KEY CHECK (id = 1), reason TEXT, since TEXT)"
+        )
+        # google_id is filled in the first time the ban blocks someone, so changing
+        # the account's email doesn't lift it.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS account_bans "
+            "(email TEXT PRIMARY KEY, google_id TEXT, since TEXT)"
         )
         conn.commit()
     log_ok(f"🗄️ Database initialized at {DB_FILE}")
@@ -1666,6 +1702,57 @@ def is_banned(ip=None, token=None, sent_ip=None) -> bool:
         return True
 
 
+def _ban_email(value):
+    """A tidy email address, or None if it isn't one."""
+    value = value.strip().lower() if isinstance(value, str) else ""
+    return value if re.fullmatch(r"[^\s@]+@[^\s@]+", value) and len(value) <= 254 else None
+
+
+def add_account_ban(email):
+    with closing(get_db_connection()) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO account_bans (email, since) VALUES (?, ?)",
+            (email, datetime.now().strftime("%Y-%m-%d")),
+        )
+        conn.commit()
+
+
+def remove_account_ban(email):
+    with closing(get_db_connection()) as conn:
+        conn.execute("DELETE FROM account_bans WHERE email=?", (email,))
+        conn.commit()
+
+
+def get_account_bans():
+    with closing(get_db_connection()) as conn:
+        return conn.execute("SELECT email, since FROM account_bans ORDER BY email").fetchall()
+
+
+def is_account_banned(account):
+    """`account` comes from accounts.read_pass(), never from what the browser claims.
+    None means the ban list couldn't be read, so the message must not go through."""
+    if not account:
+        return False
+    row = None
+    try:
+        with closing(get_db_connection()) as conn:
+            row = conn.execute(
+                "SELECT email, google_id FROM account_bans WHERE email=? OR google_id=?",
+                (account["email"].lower(), account["google_id"]),
+            ).fetchone()
+            if row and not row[1]:
+                conn.execute(
+                    "UPDATE account_bans SET google_id=? WHERE email=?",
+                    (account["google_id"], row[0]),
+                )
+                conn.commit()
+    except sqlite3.Error as e:
+        log_err(f"Account ban check failed: {error_kind(e)}")
+        if not row:
+            return None
+    return bool(row)
+
+
 ip_log = {}
 ip_log_lock = threading.Lock()
 
@@ -1717,6 +1804,7 @@ def admin_panel():
         feedback=feedback,
         ip_log=ip_log_snapshot,
         banned_entries=banned_entries,
+        account_bans=get_account_bans(),
         chat_logs=chat_logs,
     )
 
@@ -1760,6 +1848,19 @@ def delete_feedback(feedback_id):
     return redirect(url_for("admin_panel"))
 
 
+def _admin_account_ban(sent, ban):
+    email = _ban_email(sent)
+    if not email:
+        flash("That isn't an email address, so nothing changed.", "error")
+    elif ban:
+        add_account_ban(email)
+        flash(f"Banned account: {email}", "success")
+    else:
+        remove_account_ban(email)
+        flash(f"Unbanned account: {email}", "success")
+    return redirect(url_for("admin_panel"))
+
+
 @app.route("/admin/ban", methods=["POST"])
 @login_required
 @csrf_protect
@@ -1768,10 +1869,14 @@ def admin_ban():
         data = request.get_json(force=True)
         ip = data.get("ip")
         token = data.get("token")
+        email = data.get("email")
     else:
         ip = request.form.get("ip")
         token = request.form.get("token")
+        email = request.form.get("email")
 
+    if email:
+        return _admin_account_ban(email, ban=True)
     if not ip and not token:
         flash("No IP or Token provided", "error")
         return redirect(url_for("admin_panel"))
@@ -1789,10 +1894,14 @@ def admin_unban():
         data = request.get_json(force=True)
         ip = data.get("ip")
         token = data.get("token")
+        email = data.get("email")
     else:
         ip = request.form.get("ip")
         token = request.form.get("token")
+        email = request.form.get("email")
 
+    if email:
+        return _admin_account_ban(email, ban=False)
     if not ip and not token:
         flash("No IP or Token provided", "error")
         return redirect(url_for("admin_panel"))
@@ -3040,7 +3149,6 @@ def compress_pasted(text: str, question: str) -> str:
 
     result = "\n".join(notes)
     _compress_cache.set(key, result)
-    log_ok(f"🗜️ Compressed paste {len(text):,} → {len(result):,} chars")
     return result
 
 
@@ -3069,7 +3177,6 @@ def trim_context(chat_context) -> str:
 async def needs_tavily(user_message: str) -> bool:
     """LLM-classifies whether a message needs live web grounding."""
     if _quick_no(user_message):
-        log_router("NO")
         return False
 
     key = hashlib.sha1(user_message.strip().lower().encode()).hexdigest()
@@ -3118,11 +3225,10 @@ Message: \"\"\"{user_message}\"\"\"
         decision = await asyncio.to_thread(sync_call)
         result = decision.startswith("YES")
         _tavily_router_cache.set(key, result)
-        log_router(decision)
         return result
 
     except Exception as e:
-        log_err(f"Router failed: {type(e).__name__}: {str(e)[:120]}")
+        log_err(f"Router failed: {error_kind(e)}")
         return False
 
 
@@ -3190,7 +3296,6 @@ async def tavily_search_with_results(query: str, max_results: int = 3):
     try:
 
         def sync_search():
-            log_search(f"Tavily: {query[:80]}")
             client = get_tavily_client()
             response = client.search(
                 query=query, max_results=max_results, include_answer=True
@@ -3199,7 +3304,7 @@ async def tavily_search_with_results(query: str, max_results: int = 3):
 
         return await asyncio.to_thread(sync_search)
     except Exception as e:
-        log_err(f"Tavily search failed: {type(e).__name__}: {str(e)[:120]}")
+        log_err(f"Tavily search failed: {error_kind(e)}")
         return None, []
 
 
@@ -3248,7 +3353,7 @@ async def tavily_route():
              "results": results}
         )
     except Exception as e:
-        log_err(f"Tavily error: {type(e).__name__}: {str(e)[:120]}")
+        log_err(f"Tavily error: {error_kind(e)}")
         return jsonify({"error": "Tavily search failed."}), 500
 
 
@@ -3399,7 +3504,7 @@ async def api_v1_chat():
     try:
         response_content = await get_model_response(model_choice, user_message)
     except Exception as e:
-        log_err(f"API error: {type(e).__name__}: {str(e)[:120]}")
+        log_err(f"API error: {error_kind(e)}")
         _safe_log_api_usage(api_key, model_choice, len(user_message), 0, 500)
         return jsonify({"success": False, "error": redact_keys(e)}), 500
 
@@ -3510,6 +3615,7 @@ async def _prepare_chat():
 
     Returns (early_response, None) when the request is answered without a model
     call, else (None, ctx). Raises on unexpected errors; see _chat_error_response."""
+    started = time.time()
     is_down, _, _ = get_down_state()
     if is_down:
         return (jsonify({"error": "Service is down", "is_down": True}), 503), None
@@ -3517,7 +3623,14 @@ async def _prepare_chat():
     if not request.is_json and "file" not in request.files:
         return (jsonify({"error": "Invalid request"}), 400), None
 
-    data = request.get_json(silent=True) or {}
+    try:
+        data = request.get_json(silent=True) or {}
+        # Half an emoji can't be sent on or saved, so it becomes "?".
+        data = json.loads(json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"))
+    except RecursionError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("message") or "", str):
+        return (jsonify({"error": "Invalid request"}), 400), None
     is_extension = data.get("source") == "extension"
 
     user_message = (data.get("message") or "").strip()
@@ -3536,14 +3649,24 @@ async def _prepare_chat():
     )
     chat_context = data.get("context", [])
     model_choice = data.get("model", "gemini")
+    if not isinstance(model_choice, str):
+        model_choice = "mistral"  # where any unknown model already goes
     user_wants_grounding = data.get("ground", False)
 
     # Real ban enforcement — the client-side list is UX only.
     ban_ip = usage_limits.client_ip(request)
     ban_token = data.get("token") or request.form.get("token")
     sent_ip = data.get("ip") or request.form.get("ip")
-    if is_banned(ip=ban_ip, token=ban_token, sent_ip=sent_ip):
-        log_warn(f"⚠️ Blocked chat request from banned identity: ip={ban_ip}")
+    # Only a pass this server signed can name an account; anything else is a guest.
+    account = accounts.read_pass(data.get("account_pass") or request.form.get("account_pass"))
+    email = account["email"] if account else None
+    who = email or ban_ip
+    g.chat_who = f"{who} | {_log_model(model_choice)}"  # for the error line
+    banned = is_banned(ip=ban_ip, token=ban_token, sent_ip=sent_ip) or is_account_banned(account)
+    if banned is None:
+        return (jsonify({"error": "Try again in a moment.", "is_down": False}), 503), None
+    if banned:
+        log_warn(f"{who} | blocked, banned")
         return (
             jsonify(
                 {
@@ -3618,7 +3741,7 @@ async def _prepare_chat():
                 if grounding_text == "No relevant info found.":
                     grounding_text = ""
         except Exception as e:
-            log_warn(f"⚠️ Tavily failed → skipping: {e}")
+            log_warn(f"Web search failed, answering without it: {error_kind(e)}")
 
     context_text = trim_context(chat_context)
 
@@ -3670,22 +3793,39 @@ async def _prepare_chat():
         is_extension=is_extension,
         # Logs show the same address bans are enforced on.
         user_ip=ban_ip,
+        email=email,
+        who=who,
+        started=started,
         reservation=reservation,
     )
 
 
-def _chat_error_payload(e):
+def _chat_error_payload(e, who):
     """(body, status) for a /chat failure; critical errors flip down mode."""
     error_msg = str(e)
+
+    if isinstance(e, HTTPException):  # the request itself, such as an upload too big
+        log_warn(f"{who} | refused: {error_kind(e)}")
+        too_big = "That's too big to send. The limit is 25 MB."
+        message = too_big if e.code == 413 else "That request couldn't be read."
+        return {"error": message, "is_down": False}, e.code or 400
+
+    if type(e).__name__ in ("BlockedPromptException", "StopCandidateException") and (
+        "finish_reason" not in error_msg
+    ):
+        log_warn(f"{who} | stopped by Gemini's safety filter")
+        return {"response": "I can't answer that one.", "is_down": False}, 200
 
     if (
         "reciting from copyrighted material" in error_msg
         or "finish_reason" in error_msg
     ):
-        log_warn(f"⚠️ Gemini copyright filter: {error_msg[:80]}")
+        log_warn(f"{who} | stopped by Gemini's copyright filter")
         return {"response": _COPYRIGHT_MSG, "is_down": False}, 200
 
-    log_err(f"Chat route error: {type(e).__name__}: {error_msg[:100]}")
+    log_err(f"{who} | failed: {error_kind(e)}")
+    if _provider_status(getattr(e, "cause", None) or e) == 429:
+        return {"error": "Mist.AI is busy right now. Try again in a moment.", "is_down": False}, 429
     if _is_critical_error(e):
         set_down_mode(type(e).__name__)
         _, reason, ts = get_down_state()
@@ -3702,7 +3842,7 @@ def _chat_error_payload(e):
 
 
 def _chat_error_response(e):
-    body, status = _chat_error_payload(e)
+    body, status = _chat_error_payload(e, g.get("chat_who", "chat"))
     return jsonify(body), status
 
 
@@ -3722,34 +3862,11 @@ async def chat():
         if _looks_like_refusal(response_content):
             response_content = "🤖 Try rephrasing — I didn't quite get that."
 
-        model_choice, log_message, user_ip = ctx.model_choice, ctx.log_message, ctx.user_ip
-        is_extension, grounding_text = ctx.is_extension, ctx.grounding_text
-        model_message = ctx.model_message
-        if not is_extension:
-            with ip_log_lock:
-                ip_log.setdefault(user_ip, []).append(
-                    {
-                        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                        "message": log_message,
-                    }
-                )
-            log_chat(user_ip, model_choice, log_message, response_content)
-
-        @after_this_request
-        def log_after_response(response):
-            if not is_extension:
-                safe_log_chat(
-                    user_ip,
-                    model_choice,
-                    log_message,
-                    response_content,
-                    bool(grounding_text),
-                )
-            return response
+        _log_exchange(ctx, response_content)
 
         return jsonify({
             "response": response_content,
-            "memory_note": model_message[:MEMORY_NOTE_MAX_CHARS],
+            "memory_note": ctx.model_message[:MEMORY_NOTE_MAX_CHARS],
             "news": is_news_answer(ctx.news, response_content),  # show the credit
         })
 
@@ -3784,8 +3901,9 @@ def _stream_worker(gen, q, cancel):
         gen.close()  # drops the upstream connection
 
 
-def _log_exchange(ctx, response_content):
-    """Same records /chat writes; ctx is read-only."""
+def _log_exchange(ctx, response_content, failed=False):
+    """Records one answered message; ctx is read-only. A failed one already has its
+    console line."""
     if ctx.is_extension:
         return
     with ip_log_lock:
@@ -3793,12 +3911,14 @@ def _log_exchange(ctx, response_content):
             {
                 "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "message": ctx.log_message,
+                "email": ctx.email,
             }
         )
-    log_chat(ctx.user_ip, ctx.model_choice, ctx.log_message, response_content)
+    if not failed:
+        log_chat(ctx)
     safe_log_chat(
         ctx.user_ip, ctx.model_choice, ctx.log_message, response_content,
-        bool(ctx.grounding_text),
+        bool(ctx.grounding_text), ctx.email,
     )
 
 
@@ -3830,7 +3950,7 @@ async def chat_stream():
                     "response": _COPYRIGHT_MSG,
                     "memory_note": ctx.model_message[:MEMORY_NOTE_MAX_CHARS],
                 })
-            kind, first = "error", RuntimeError(f"{ctx.model_choice} stream returned no text")
+            kind, first = "error", EmptyReply(f"{ctx.model_choice} stream returned no text")
         if kind == "error":
             cancel.set()
             return _chat_error_response(first)
@@ -3839,7 +3959,7 @@ async def chat_stream():
 
     def events():
         parts = [first]
-        credited = False
+        credited = failed = False
         try:
             yield _sse("delta", {"t": first})
             while True:
@@ -3864,7 +3984,8 @@ async def chat_stream():
                     yield _sse("delta", {"t": parts[-1]})
                     break
                 usage.refund(ctx.reservation)
-                body, _ = _chat_error_payload(item)
+                failed = True
+                body, _ = _chat_error_payload(item, f"{ctx.who} | {_log_model(ctx.model_choice)}")
                 yield _sse("error", body)
                 return
             yield _sse("done", {
@@ -3876,7 +3997,7 @@ async def chat_stream():
             cancel.set()
             text = "".join(parts).strip()
             if text:
-                _log_exchange(ctx, text)
+                _log_exchange(ctx, text, failed)
 
     return Response(
         events(),
@@ -4115,7 +4236,7 @@ def get_cohere_response(prompt: str, max_tokens=MAX_TOKENS):
         if text:
             return text.strip()
 
-    raise RuntimeError(
+    raise EmptyReply(
         f"Cohere returned no text content. Content types: "
         f"{[type(item).__name__ for item in content]}"
     )
@@ -4143,7 +4264,7 @@ async def get_mistral_response(prompt, max_tokens=MAX_TOKENS):
 
     response = await http_post(MISTRAL_ENDPOINT, headers=headers, json=payload)
     if response.status_code >= 400:
-        log_err(f"Mistral API {response.status_code}: {response.text[:200]}")
+        log_err(f"Mistral API {response.status_code}")
     response.raise_for_status()
     data = response.json()
 
@@ -4204,7 +4325,7 @@ def stream_mistral(prompt, max_tokens=MAX_TOKENS):
     ) as response:
         if response.status_code >= 400:
             response.read()
-            log_err(f"Mistral API {response.status_code}: {response.text[:200]}")
+            log_err(f"Mistral API {response.status_code}")
             response.raise_for_status()
         for line in response.iter_lines():
             if not line.startswith("data:"):
@@ -4571,7 +4692,7 @@ async def get_weather_data(city) -> dict:
             "hourly": upcoming,
         }
     except Exception as e:
-        log_err(f"❌ Weather API error: {type(e).__name__}: {e}")
+        log_err(f"Weather API error: {error_kind(e)}")
         return {"error": redact_keys(e)}
 
 

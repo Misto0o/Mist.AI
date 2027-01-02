@@ -558,7 +558,7 @@
     <!-- Stats -->
     <div class="stats-bar">
       <div class="stat-card">
-        <div class="stat-number">{{ banned_entries | length }}</div>
+        <div class="stat-number">{{ banned_entries | length + account_bans | length }}</div>
         <div class="stat-label">Banned Entries</div>
       </div>
       <div class="stat-card">
@@ -655,6 +655,32 @@
         <button type="submit">Ban IP</button>
       </div>
     </form>
+    <form action="{{ url_for('admin_ban') }}" method="POST" style="margin-top:1rem;">
+      <label for="banEmail">Account email</label>
+      <div class="form-row">
+        <input type="text" id="banEmail" name="email" placeholder="e.g. someone@gmail.com" />
+        <button type="submit">Ban account</button>
+      </div>
+    </form>
+    <p class="empty-state">An account ban only applies while they're signed in. To stop them as a guest too, ban their IP.</p>
+
+    <h2>👤 Banned Accounts</h2>
+    <ul class="banned-list">
+      {% for email, since in account_bans %}
+      <li>
+        <div class="entry-info">
+          <span class="ip-label">{{ email }}</span>
+          <span class="token-label">Since {{ since }}</span>
+        </div>
+        <form method="POST" action="{{ url_for('admin_unban') }}">
+          <input type="hidden" name="email" value="{{ email }}">
+          <button type="submit" class="small secondary">Unban</button>
+        </form>
+      </li>
+      {% else %}
+      <p class="empty-state">No banned accounts.</p>
+      {% endfor %}
+    </ul>
 
     <!-- Banned Entries -->
     <h2>🔒 Banned Entries</h2>
@@ -684,7 +710,7 @@
       <a href="{{ url_for('download_logs') }}">
         <button type="button" class="green">📥 Download chat_logs.json</button>
       </a>
-      <input type="text" id="logSearch" placeholder="Search IPs, messages..." oninput="onSearch(this.value)"
+      <input type="text" id="logSearch" placeholder="Search emails, IPs, messages..." oninput="onSearch(this.value)"
         style="flex:1; min-width:140px;">
       <button type="button" class="secondary small" onclick="setAll(true)">Expand all</button>
       <button type="button" class="secondary small" onclick="setAll(false)">Collapse all</button>
@@ -699,7 +725,7 @@
       <table>
         <thead>
           <tr>
-            <th>IP</th>
+            <th>Account / IP</th>
             <th>Timestamp</th>
             <th>Message</th>
           </tr>
@@ -709,7 +735,7 @@
           {% for ip, logs in ip_log.items() %}
           {% for entry in logs %}
           <tr>
-            <td><code>{{ ip }}</code></td>
+            <td>{% if entry.email %}{{ entry.email }}<br>{% endif %}<code>{{ ip }}</code></td>
             <td style="white-space:nowrap; color:#888;">{{ entry.timestamp }}</td>
             <td class="truncate" title="{{ entry.message }}">{{ entry.message }}</td>
           </tr>
@@ -734,18 +760,21 @@
 </body>
 
 <script id="log-data" type="application/json">{{ chat_logs | tojson }}</script>
+<script id="banned-emails" type="application/json">{{ account_bans | map(attribute=0) | list | tojson }}</script>
 <script>
   const RAW_DATA = (() => {
     try { return JSON.parse(document.getElementById('log-data').textContent) || {}; }
     catch (e) { return {}; }
   })();
 
+  const BANNED_EMAILS = new Set(JSON.parse(document.getElementById('banned-emails').textContent));
+
   let searchQuery = '';
 
   // ── helpers ──────────────────────────────────────────────────────────────
 
   function esc(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function hl(s) {
@@ -824,8 +853,16 @@
     return esc(String(v));
   }
 
+  function banControl(email) {
+    if (BANNED_EMAILS.has(email.toLowerCase())) return `<span class="token-label">Banned</span>`;
+    return `<form method="POST" action="{{ url_for('admin_ban') }}" onsubmit="return confirm('Ban this account?');">
+      <input type="hidden" name="email" value="${esc(email)}">
+      <button type="submit" class="small secondary">Ban account</button>
+    </form>`;
+  }
+
   function renderEntry(e) {
-    const skip = new Set(['ip', '_ts', 'timestamp', 'time', 'date']);
+    const skip = new Set(['ip', 'email', '_ts', 'timestamp', 'time', 'date']);
     const time = getTimePart(e.timestamp || e.time || e.date || '');
     const extraRows = Object.entries(e)
       .filter(([k]) => !skip.has(k))
@@ -839,7 +876,8 @@
 
     return `<div class="log-entry">
       <div class="entry-header">
-        <span class="entry-ip">${esc(e.ip || '—')}</span>
+        ${e.email ? `<span class="entry-ip">${hl(e.email)}</span>${banControl(e.email)}` : ''}
+        <span class="${e.email ? 'token-label' : 'entry-ip'}">${esc(e.ip || '—')}</span>
         ${time ? `<span class="entry-time">${esc(time)}</span>` : ''}
       </div>
       <div class="entry-fields">

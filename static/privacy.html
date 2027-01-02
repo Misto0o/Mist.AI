@@ -87,19 +87,21 @@
     <h2>Your chats</h2>
     <p>Your chat history is saved in your own browser. Separately, when you chat on the Mist.AI website, the
       server logs each message and reply (up to the first 800 characters of each) with your
-      <strong>IP address</strong>, the time and the model used.</p>
+      <strong>IP address</strong>, the time and the model used. If you're signed in, your
+      <strong>email address</strong> is saved with them too.</p>
     <p><strong>Why:</strong> to fix problems, improve Mist.AI, and block people who abuse it.</p>
     <p><strong>How long:</strong> chat logs are <strong>automatically deleted after 90 days</strong>. Disk
       backups made by the host (Fly.io) can hold a copy for about 5 more days. Fly.io also keeps short server
-      logs, which include your IP address and the start of messages, searchable for about 7 days.</p>
-    <p>Messages from the browser extensions, MistAI Desktop and the API are not saved to the chat log, though
-      web searches they trigger can appear in the short server logs.</p>
+      logs, searchable for about 7 days. They show your email address if you're signed in, or your IP address
+      if you're not, but not what you write.</p>
+    <p>Messages from the browser extensions, MistAI Desktop and the API are not saved to the chat log.</p>
 
     <h2>Other things stored</h2>
     <ul>
       <li><strong>Free message limit:</strong> a random ID saved in your browser and your IP address, with a
         count. Counts are cleared after their 24 hours end.</li>
-      <li><strong>Bans:</strong> IP address and browser ID, kept until the ban is removed.</li>
+      <li><strong>Bans:</strong> IP address and browser ID, or for a banned account its email address and
+        Google account ID. Kept until the ban is removed.</li>
       <li><strong>Story feedback:</strong> only the text you write and the date. No name, IP address or ID is
         saved with it. It is kept until the developer deletes it.</li>
       <li><strong>Accounts (optional):</strong> if you sign in with Google, your email address and Google
