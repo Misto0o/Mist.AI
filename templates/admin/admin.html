@@ -862,7 +862,7 @@
   }
 
   function renderEntry(e) {
-    const skip = new Set(['ip', 'email', '_ts', 'timestamp', 'time', 'date']);
+    const skip = new Set(['ip', 'email', '_ts', 'timestamp', 'time', 'date', 'message']);  // message has its own row
     const time = getTimePart(e.timestamp || e.time || e.date || '');
     const extraRows = Object.entries(e)
       .filter(([k]) => !skip.has(k))
